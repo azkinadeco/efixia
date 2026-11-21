@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="/manifest/pos.webmanifest">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/pos-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Effixia">
+  <meta name="format-detection" content="telephone=no">
+  <title>Effixia POS</title>
+  <link rel="stylesheet" href="/assets/core.css">
+  <style>
+    body { background: radial-gradient(1000px 500px at 0% -10%, var(--brand-100), transparent), radial-gradient(800px 500px at 110% 0%, #ffe6d5, transparent), var(--bg); min-height: 100vh; }
+    .wrap { max-width: 1040px; margin: 0 auto; padding: 40px 20px 60px; }
+    .top { display: flex; align-items: center; gap: 14px; margin-bottom: 34px; }
+    .top .lg { width: 52px; height: 52px; border-radius: 15px; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 28px; box-shadow: 0 10px 30px color-mix(in srgb, var(--brand) 40%, transparent); }
+    .top h1 { font-size: 26px; font-weight: 800; }
+    .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+    .app { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 22px; color: var(--ink); transition: .2s; display: flex; flex-direction: column; gap: 8px; }
+    .app:hover { transform: translateY(-3px); box-shadow: var(--shadow); border-color: var(--brand-100); }
+    .app .ic { width: 52px; height: 52px; border-radius: 15px; display: flex; align-items: center; justify-content: center; font-size: 28px; background: var(--brand-50); margin-bottom: 6px; }
+    .app h3 { font-size: 17px; }
+    .app p { margin: 0; color: var(--ink-3); font-size: 13px; }
+    .net { margin-top: 26px; padding: 16px 18px; }
+    .setup { max-width: 620px; margin: 0 auto; }
+    .qrs { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
+    .qr { text-align: center; font-size: 13px; }
+    .qr img { width: 100%; max-width: 130px; margin: 0 auto 6px; background: #fff; padding: 6px; border-radius: 12px; border: 1px solid var(--line); }
+    .wrap { padding-top: calc(40px + env(safe-area-inset-top)); }
+    .types { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .type { border: 2px solid var(--line); border-radius: 14px; padding: 14px; cursor: pointer; background: var(--card); text-align: left; }
+    .type.on { border-color: var(--brand); background: var(--brand-50); }
+    .type .e { font-size: 28px; }
+    .type b { display: block; margin-top: 4px; }
+    .type span { font-size: 12px; color: var(--ink-3); }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="root"><div class="empty"><div class="spinner" style="margin:auto"></div></div></div>
+  <script src="/assets/core.js"></script>
+  <script>
+  (async function () {
+    const status = await api.get('/api/setup/status');
+    if (!status.setup_done) return setup();
+    const [s, info] = await Promise.all([api.get('/api/settings/public'), api.get('/api/info')]);
+    applyTheme(s.theme_color);
+    const apps = [
+      ['/pos/', '🧾', 'Kasir (POS)', 'Transaksi cepat, split bill, diskon, open bill, shift & struk.'],
+      ['/kitchen/', '👨‍🍳', 'Layar Dapur (KDS)', 'Pesanan masuk realtime, timer, status masak per station.'],
+      ['/queue/', '📺', 'Layar Antrian', 'Tampilkan di TV — panggil nomor dengan suara otomatis.'],
+      ['/order/', '📱', 'Menu Online', 'Pelanggan scan QR, pesan & pantau status dari HP.'],
+      ['/admin/', '📊', 'Back Office', 'Dashboard, produk, meja & QR, staf, laporan, pengaturan.'],
+      ['/waiter/', '🙋', 'Aplikasi Pelayan', 'HP pelayan: input pesanan di meja, notifikasi siap antar & panggilan.'],
+      ['/owner/', '📈', 'Aplikasi Owner', 'Pantau omzet live, pesanan & stok dari HP di mana saja.'],
+      ['/display/', '🖥', 'Layar Pelanggan', 'Monitor kedua menghadap pelanggan: keranjang live, total, QRIS, promo.'],
+      ['/antre/', '🧍', 'Antre Meja & Reservasi', 'Tamu ambil nomor waiting list atau booking meja dari HP.'],
+    ];
+    const base = (info.https[0] || info.lan[0] || location.origin);
+    const mob = [['/antre/', '🧍', 'Antre meja'], ['/waiter/', '🙋', 'Pelayan'], ['/owner/', '📈', 'Owner'], ['/pos/', '🧾', 'Kasir'], ['/order/', '🍽️', 'Menu pelanggan'], ['/kitchen/', '👨‍🍳', 'Dapur']];
+    $('#root').innerHTML = `<div class="top"><div class="lg">${esc(s.logo_emoji)}</div><div><h1>${esc(s.store_name)}</h1><div class="muted">Effixia POS · semua aplikasi dalam satu sistem</div></div></div>
+      <div class="apps">${apps.map(([h, i, t, d]) => `<a class="app" href="${h}"><div class="ic">${i}</div><h3>${t}</h3><p>${d}</p></a>`).join('')}</div>
+      <div class="card net"><b>📡 Akses dari perangkat lain (tablet kasir, HP pelanggan, TV antrian)</b>
+        <div class="muted" style="margin-top:4px">Sambungkan ke WiFi yang sama lalu buka: ${info.lan.map((u) => `<b style="font-family:monospace;color:var(--ink)">${esc(u)}</b>`).join(' atau ') || '<i>tidak ada jaringan terdeteksi</i>'}</div></div>
+      <div class="card net"><b>📲 Install aplikasi di HP</b>
+        <div class="muted small" style="margin:4px 0 12px">Scan QR dengan kamera HP → buka di Safari/Chrome → Share → <b>Add to Home Screen</b>.
+        ${info.https.length ? '🔒 HTTPS aktif — notifikasi & mode offline tersedia.' : '💡 Jalankan <code>npm run cert</code> untuk HTTPS (wajib untuk notifikasi & offline di iPhone).'}
+        ${info.https.length ? ` Belum percaya sertifikat? Buka <a href="${esc(info.lan[0] || '')}/ca.crt">/ca.crt</a> di iPhone dulu.` : ''}</div>
+        <div class="qrs">${mob.map(([p, i, t]) => `<div class="qr"><img src="/api/qr?text=${encodeURIComponent(base + p)}" alt=""><b>${i} ${t}</b></div>`).join('')}</div></div>`;
+  })();
+
+  function setup() {
+    let type = 'cafe';
+    const types = [['cafe', '☕', 'Kafe', 'Kopi, minuman, pastry'], ['resto', '🍽️', 'Restoran', 'Dine-in, meja, service charge'], ['bakery', '🥐', 'Bakery', 'Takeaway, stok produk'], ['other', '🏪', 'Kedai / Lainnya', 'Food court, warung, kios']];
+    $('#root').innerHTML = `<div class="setup">
+      <div class="top" style="justify-content:center;text-align:center;flex-direction:column"><div class="lg">✦</div><div><h1>Selamat datang di Effixia POS</h1><div class="muted">Setup toko Anda dalam 1 menit</div></div></div>
+      <div class="card card-pad col" style="gap:16px;padding:24px">
+        <div class="field"><label>Nama usaha</label><input class="input" id="s-name" placeholder="mis. Kopi Senja" autofocus></div>
+        <div class="field"><label>Jenis usaha</label><div class="types">${types.map(([k, e, n, d]) => `<button class="type ${k === type ? 'on' : ''}" data-t="${k}"><span class="e">${e}</span><b>${n}</b><span>${d}</span></button>`).join('')}</div></div>
+        <div class="grid-2"><div class="field"><label>Nama pemilik</label><input class="input" id="s-owner" placeholder="Nama Anda"></div>
+          <div class="field"><label>PIN pemilik (4–6 digit)</label><input class="input" id="s-pin" inputmode="numeric" maxlength="6" type="password" placeholder="••••"></div></div>
+        <label class="row" style="gap:10px"><input type="checkbox" id="s-demo" checked style="width:18px;height:18px"> <span><b>Isi dengan menu contoh</b> <span class="muted">— produk, varian, 10 meja, voucher & akun demo (Kasir PIN 1111, Dapur PIN 2222)</span></span></label>
+        <button class="btn btn-primary btn-lg btn-block" id="s-go">Mulai Sekarang →</button>
+      </div></div>`;
+    $$('.type').forEach((b) => (b.onclick = () => { type = b.dataset.t; $$('.type').forEach((x) => x.classList.toggle('on', x === b)); }));
+    $('#s-go').onclick = async () => {
+      const pin = $('#s-pin').value;
+      if (!/^\d{4,6}$/.test(pin)) return toast('PIN harus 4–6 digit angka', 'warn');
+      try {
+        const r = await api.post('/api/setup', { store_name: $('#s-name').value, business_type: type, owner_name: $('#s-owner').value, owner_pin: pin, demo: $('#s-demo').checked });
+        Auth.token = r.token; toast('Toko siap! 🎉', 'ok'); setTimeout(() => (location.href = '/admin/'), 600);
+      } catch (e) { toast(e.message, 'bad'); }
+    };
+  }
+  </script>
+</body>
+</html>

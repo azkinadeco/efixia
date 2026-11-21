@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Layar Pelanggan · Effixia POS</title>
+  <link rel="stylesheet" href="/assets/core.css">
+  <style>
+    html, body { overflow: hidden; }
+    body { background: #0f0d17; color: #fff; }
+    .d { height: 100vh; height: 100dvh; display: grid; grid-template-columns: 1.4fr 1fr; }
+    .left { padding: 4vh 3vw; display: flex; flex-direction: column; min-height: 0; }
+    .right { background: linear-gradient(160deg, var(--brand), color-mix(in srgb, var(--brand) 45%, #ff7a3d)); padding: 5vh 3vw; display: flex; flex-direction: column; justify-content: center; position: relative; overflow: hidden; }
+    .brand { display: flex; align-items: center; gap: 14px; margin-bottom: 3vh; }
+    .brand .lg { width: 6vh; height: 6vh; border-radius: 1.6vh; background: var(--brand); display: flex; align-items: center; justify-content: center; font-size: 3.4vh; }
+    .brand b { font-size: 3vh; }
+    .items { flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 1.2vh; }
+    .it { display: flex; gap: 1.4vw; align-items: baseline; font-size: 2.6vh; padding: 1.2vh 0; border-bottom: 1px solid #2a2638; animation: slide .3s ease; }
+    .it .q { font-weight: 800; color: #b9b4ff; min-width: 3.5vw; }
+    .it .n { flex: 1; font-weight: 700; }
+    .it .o { display: block; font-size: 1.9vh; color: #8b89a0; font-weight: 500; }
+    .it .p { font-weight: 800; font-variant-numeric: tabular-nums; }
+    @keyframes slide { from { opacity: 0; transform: translateX(-20px); } }
+    .sum { font-size: 2.4vh; display: flex; flex-direction: column; gap: .8vh; opacity: .95; }
+    .sum .r { display: flex; justify-content: space-between; }
+    .total-l { font-size: 2.6vh; font-weight: 700; opacity: .85; margin-top: 2vh; letter-spacing: .1em; text-transform: uppercase; }
+    .total { font-size: 9vh; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+    .promo-chip { display: inline-flex; background: rgba(255,255,255,.2); padding: .8vh 1.4vw; border-radius: 99px; font-weight: 700; font-size: 2vh; margin-top: 2vh; }
+    .center { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 2vh; padding: 4vh; animation: fade .4s; }
+    .idle { background: radial-gradient(circle at 30% 20%, color-mix(in srgb, var(--brand) 35%, #0f0d17), #0f0d17 70%); }
+    .idle .lg { width: 16vh; height: 16vh; border-radius: 4vh; background: var(--brand); display: flex; align-items: center; justify-content: center; font-size: 9vh; box-shadow: 0 2vh 6vh color-mix(in srgb, var(--brand) 50%, transparent); }
+    .idle h1 { font-size: 6vh; }
+    .promos { display: flex; gap: 1.4vw; flex-wrap: wrap; justify-content: center; max-width: 90vw; }
+    .promo { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.15); border-radius: 2vh; padding: 1.6vh 2vw; font-size: 2.2vh; }
+    .promo b { display: block; font-size: 2.8vh; color: #ffd27a; }
+    .qr { background: #fff; padding: 1vh; border-radius: 1.6vh; width: 18vh; height: 18vh; }
+    .thanks { background: radial-gradient(circle, #12a46a, #075034); }
+    .thanks .ok { width: 18vh; height: 18vh; border-radius: 50%; background: #fff; color: #12a46a; font-size: 11vh; display: flex; align-items: center; justify-content: center; animation: pop .5s cubic-bezier(.2,1.5,.4,1); }
+    .thanks h1 { font-size: 7vh; }
+    .big2 { font-size: 4vh; font-weight: 700; }
+    .qbox { background: rgba(255,255,255,.15); border-radius: 3vh; padding: 2vh 4vw; }
+    .qbox .n { font-size: 10vh; font-weight: 800; line-height: 1; }
+    .pay-qris { background: #fff; padding: 1.4vh; border-radius: 2vh; width: 34vh; height: 34vh; object-fit: contain; }
+    @media (orientation: portrait) { .d { grid-template-columns: 1fr; grid-template-rows: 1fr auto; } .total { font-size: 7vh; } }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="/assets/core.js"></script>
+  <script>
+    const TERM = new URLSearchParams(location.search).get('t') || '1';
+    const D = { info: null, state: 'idle', data: {}, timer: null };
+    const root = $('#root');
+    async function loadInfo() {
+      D.info = await api.get('/api/public/display-info').catch(() => D.info);
+      if (D.info) { applyTheme(D.info.settings.theme_color); document.title = D.info.settings.store_name + ' · Layar Pelanggan'; }
+      render();
+    }
+    function render() {
+      const I = D.info || { settings: {}, promos: [] }; const s = I.settings; const d = D.data;
+      if (D.state === 'idle') {
+        const promos = (I.promos || []).filter((p) => (window.Pricing ? Pricing.isActive(p) : true)).slice(0, 4);
+        root.innerHTML = `<div class="center idle"><div class="lg">${esc(s.logo_emoji || '☕')}</div><h1>${esc(s.store_name || '')}</h1>
+          <div class="big2" style="opacity:.8">Selamat datang 👋</div>
+          ${promos.length ? `<div class="promos">${promos.map((p) => `<div class="promo"><b>🎁 ${esc(p.name)}</b>${esc(window.Pricing ? Pricing.describe(p) : '')}</div>`).join('')}</div>` : ''}
+          ${I.order_url ? `<div class="row" style="gap:2vw;margin-top:2vh"><img class="qr" src="/api/qr?text=${encodeURIComponent(I.order_url)}" alt=""><div style="text-align:left;font-size:2.4vh"><b>Lihat menu & pesan dari HP</b><br><span style="opacity:.7">Scan QR dengan kamera</span></div></div>` : ''}
+        </div>`;
+      } else if (D.state === 'thanks') {
+        root.innerHTML = `<div class="center thanks"><div class="ok">✓</div><h1>Terima kasih${d.customer ? ', ' + esc(d.customer.split(' ')[0]) : ''}!</h1>
+          <div class="big2">${esc(d.method || '')} · ${rp(d.total)}</div>
+          ${d.change ? `<div class="big2">Kembalian <b style="font-size:6vh">${rp(d.change)}</b></div>` : ''}
+          ${d.queue_label ? `<div class="qbox"><div style="font-size:2.4vh;opacity:.85">NOMOR ANTRIAN</div><div class="n">${esc(d.queue_label)}</div></div>` : ''}
+          ${d.points_earned ? `<div class="big2">⭐ +${d.points_earned} poin</div>` : ''}</div>`;
+      } else if (D.state === 'payment') {
+        const qris = (d.method === 'QRIS' && I.qris_image);
+        root.innerHTML = `<div class="center" style="background:#0f0d17"><div class="big2" style="opacity:.75">TOTAL PEMBAYARAN</div><div class="total">${rp(d.total)}</div>
+          ${qris ? `<img class="pay-qris" src="${esc(I.qris_image)}" alt="QRIS"><div class="big2">Scan QRIS untuk membayar 📱</div>` : `<div class="big2" style="opacity:.8">${esc(d.method || '')}</div>`}</div>`;
+      } else {
+        root.innerHTML = `<div class="d"><div class="left"><div class="brand"><div class="lg">${esc(s.logo_emoji || '☕')}</div><b>${esc(s.store_name || '')}</b></div>
+          <div class="items">${(d.items || []).slice(-12).map((i) => `<div class="it"><span class="q">${i.qty}×</span><span class="n">${esc(i.name)}${i.opts ? `<span class="o">${esc(i.opts)}</span>` : ''}</span><span class="p">${rp(i.total)}</span></div>`).join('')}</div></div>
+          <div class="right"><div class="sum"><div class="r"><span>Subtotal</span><span>${rp(d.subtotal)}</span></div>
+            ${d.discount ? `<div class="r"><span>Hemat</span><span>−${rp(d.discount)}</span></div>` : ''}${d.service ? `<div class="r"><span>Service</span><span>${rp(d.service)}</span></div>` : ''}
+            ${d.tax ? `<div class="r"><span>${esc(s.tax_label || 'Pajak')}</span><span>${rp(d.tax)}</span></div>` : ''}</div>
+            <div class="total-l">Total</div><div class="total">${rp(d.total)}</div>
+            ${d.promo ? `<div><span class="promo-chip">🎁 ${esc(d.promo)}</span></div>` : ''}${d.customer ? `<div style="font-size:2.2vh;margin-top:2vh;opacity:.85">👤 ${esc(d.customer)}</div>` : ''}</div></div>`;
+      }
+    }
+    connectEvents((e) => {
+      if (e.type === 'display' && e.terminal === TERM) {
+        D.state = e.state; D.data = e.data || {}; render();
+        clearTimeout(D.timer);
+        if (e.state === 'thanks') D.timer = setTimeout(() => { D.state = 'idle'; render(); }, 12000);
+      }
+      if (e.type === 'catalog' || e.type === 'settings') loadInfo();
+    }, (ok) => ok && loadInfo());
+    const s2 = document.createElement('script'); s2.src = '/assets/pricing.js'; s2.onload = render; document.head.appendChild(s2);
+    setInterval(() => { if (D.state === 'idle') render(); }, 60000);
+    document.addEventListener('click', () => document.documentElement.requestFullscreen?.().catch(() => { }), { once: true });
+  </script>
+</body>
+</html>

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="/manifest/waiter.webmanifest">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/waiter-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Pelayan">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#f6f6fa">
+  <title>Pelayan · Effixia POS</title>
+  <link rel="stylesheet" href="/assets/core.css">
+  <style>
+    body { overscroll-behavior-y: none; }
+    .wapp { max-width: 640px; margin: 0 auto; min-height: 100vh; padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+    .page { padding: 4px 16px 16px; }
+    .tgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .tb { aspect-ratio: 1; border-radius: 18px; border: 2px solid var(--line); background: var(--card); padding: 10px; display: flex; flex-direction: column; justify-content: space-between; text-align: left; cursor: pointer; position: relative; }
+    .tb:active { transform: scale(.96); }
+    .tb .n { font-weight: 800; font-size: 16px; }
+    .tb .s { font-size: 11px; font-weight: 700; color: var(--ink-3); }
+    .tb.busy { border-color: var(--brand); background: var(--brand-50); }
+    .tb.busy .s { color: var(--brand); }
+    .tb.ready { border-color: var(--ok); background: var(--ok-50); animation: glow 1.6s ease infinite; }
+    .tb.ready .s { color: var(--ok); }
+    .tb .bell { position: absolute; top: -6px; right: -6px; width: 26px; height: 26px; border-radius: 50%; background: var(--bad); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 13px; animation: ring 1s ease infinite; }
+    @keyframes glow { 50% { box-shadow: 0 0 0 5px var(--ok-50); } }
+    @keyframes ring { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-15deg); } 75% { transform: rotate(15deg); } }
+    .area { font-size: 12px; font-weight: 800; color: var(--ink-3); letter-spacing: .06em; text-transform: uppercase; margin: 16px 0 8px; }
+    .wcard { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 10px; }
+    .wcard.ready { border-color: var(--ok); box-shadow: 0 0 0 3px var(--ok-50); }
+    .wcard .q { font-size: 20px; font-weight: 800; }
+    .callrow { display: flex; align-items: center; gap: 12px; padding: 14px; background: var(--card); border: 1px solid var(--bad); border-radius: 16px; margin-bottom: 10px; box-shadow: 0 0 0 3px var(--bad-50); }
+    .callrow .ic { font-size: 28px; }
+    /* composer */
+    .composer { position: fixed; inset: 0; background: var(--bg); z-index: 60; display: flex; flex-direction: column; animation: slidein .22s ease; }
+    @keyframes slidein { from { transform: translateX(100%); } }
+    .composer .ch { padding: calc(10px + env(safe-area-inset-top)) 12px 10px; background: var(--card); border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+    .composer .cb { flex: 1; overflow: auto; padding: 8px 12px 120px; -webkit-overflow-scrolling: touch; }
+    .prow { display: flex; align-items: center; gap: 12px; padding: 10px; background: var(--card); border-radius: 14px; margin-bottom: 8px; border: 1px solid var(--line); }
+    .prow.sold { opacity: .45; }
+    .prow .pn { font-weight: 700; }
+    .prow .pp { font-weight: 800; color: var(--brand); font-size: 13px; }
+    .addbtn { width: 40px; height: 40px; border-radius: 12px; border: 0; background: var(--brand); color: #fff; font-size: 22px; font-weight: 800; cursor: pointer; flex: none; position: relative; }
+    .addbtn .c { position: absolute; top: -6px; right: -6px; background: var(--ink); color: var(--card); border-radius: 99px; min-width: 20px; height: 20px; font-size: 11px; display: flex; align-items: center; justify-content: center; padding: 0 5px; }
+    .sendbar { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 61; max-width: 616px; margin: 0 auto; }
+    .sendbar .btn { width: 100%; height: 58px; border-radius: 16px; font-size: 16px; justify-content: space-between; padding: 0 18px; box-shadow: var(--shadow-lg); }
+    .cats-s { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+    .cats-s::-webkit-scrollbar { display: none; }
+    .opt-choice { border: 1.5px solid var(--line); background: var(--card); border-radius: 10px; padding: 10px 12px; font-weight: 600; cursor: pointer; }
+    .opt-choice.on { border-color: var(--brand); background: var(--brand-50); color: var(--brand); }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="/assets/pricing.js"></script>
+  <script src="/assets/core.js"></script>
+  <script src="/waiter/waiter.js"></script>
+</body>
+</html>

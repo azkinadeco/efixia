@@ -1,0 +1,19 @@
+{
+  "name": "effixia-pos",
+  "version": "1.0.0",
+  "description": "POS universal untuk kafe, resto & UMKM — kasir, KDS, antrian, self-order QR",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --watch --disable-warning=ExperimentalWarning server.js",
+    "cert": "node scripts/make-cert.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "web-push": "^3.6.7"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

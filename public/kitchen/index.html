@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="/manifest/kitchen.webmanifest">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/kitchen-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Dapur">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#121019">
+  <title>Dapur · Effixia POS</title>
+  <link rel="stylesheet" href="/assets/core.css">
+  <style>
+    body { overflow: hidden; }
+    .kds { height: 100vh; height: 100dvh; display: flex; flex-direction: column; }
+    html.standalone .khead { padding-top: env(safe-area-inset-top); height: calc(64px + env(safe-area-inset-top)); }
+    @media (max-width: 760px) { .khead { flex-wrap: wrap; height: auto !important; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; gap: 8px; } .khead .stat { display: none; } .clock { font-size: 18px; } .kgrid { columns: 1; } }
+    .khead { height: 64px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 18px; border-bottom: 1px solid var(--line); background: var(--card); }
+    .khead h1 { font-size: 18px; }
+    .clock { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .stat { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--ink-2); }
+    .stat b { font-size: 18px; color: var(--ink); }
+    .kbody { flex: 1; overflow: auto; padding: 16px; }
+    .kgrid { columns: 300px; column-gap: 14px; }
+    .ticket { break-inside: avoid; margin-bottom: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; animation: pop .25s ease; }
+    .ticket .th { padding: 12px 14px; display: flex; align-items: center; gap: 10px; color: #fff; }
+    .ticket.queued .th { background: #2b5fd9; }
+    .ticket.preparing .th { background: #c97a06; }
+    .ticket.ready .th { background: #0e8f5b; }
+    .ticket.late { box-shadow: 0 0 0 3px var(--bad); }
+    .ticket.late .timer { background: var(--bad); animation: blink 1s steps(2) infinite; }
+    @keyframes blink { 50% { opacity: .55; } }
+    .ticket .qn { font-size: 26px; font-weight: 800; letter-spacing: -.02em; }
+    .timer { margin-left: auto; background: rgba(0,0,0,.25); padding: 4px 10px; border-radius: 8px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .ticket .meta { padding: 10px 14px 4px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .kitems { padding: 4px 8px 8px; }
+    .kitem { display: flex; gap: 10px; padding: 9px 8px; border-radius: 10px; cursor: pointer; user-select: none; }
+    .kitem:hover { background: var(--line-2); }
+    .kitem .q { font-size: 18px; font-weight: 800; min-width: 30px; }
+    .kitem .n { font-weight: 700; font-size: 15px; }
+    .kitem .o { color: var(--ink-2); font-size: 13px; }
+    .kitem .note { color: #ffb648; font-size: 13px; font-weight: 700; }
+    .kitem.done { opacity: .4; }
+    .kitem.done .n { text-decoration: line-through; }
+    .batch-sep { margin: 6px 8px; padding: 4px 8px; border-radius: 6px; background: var(--warn-50); color: var(--warn); font-size: 11px; font-weight: 800; letter-spacing: .05em; }
+    .onote { margin: 0 14px 8px; padding: 8px 10px; border-radius: 8px; background: var(--warn-50); color: #ffb648; font-weight: 700; font-size: 13px; }
+    .tactions { padding: 10px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
+    .tactions .btn { height: 50px; font-size: 15px; }
+    .sound-off { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: flex; align-items: center; justify-content: center; z-index: 900; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="/assets/core.js"></script>
+  <script>
+  const K = { orders: [], station: localStorage.getItem('kds_station') || 'all', done: JSON.parse(localStorage.getItem('kds_done') || '{}'), known: new Set(), settings: {} };
+  const root = $('#root');
+  window.addEventListener('effixia:logout', () => location.reload());
+  const LATE_MIN = 15;
+
+  (async function boot() {
+    K.settings = await api.get('/api/settings/public').catch(() => ({}));
+    await ensureLogin(root, { title: 'Layar Dapur', storeName: K.settings.store_name, logo: '👨‍🍳' });
+    root.innerHTML = `<div class="kds">
+      <header class="khead">
+        <h1>👨‍🍳 Dapur</h1>
+        <div class="seg" id="st">${[['all', 'Semua'], ['kitchen', 'Dapur'], ['bar', 'Bar / Minuman']].map(([k, l]) => `<button data-s="${k}">${l}</button>`).join('')}</div>
+        <div class="stat" style="margin-left:12px"><span class="dot" style="color:#4b82ff"></span>Antre <b id="c-q">0</b></div>
+        <div class="stat"><span class="dot" style="color:#f0a020"></span>Dimasak <b id="c-p">0</b></div>
+        <div class="stat"><span class="dot" style="color:#1fc07c"></span>Siap <b id="c-r">0</b></div>
+        <div class="grow"></div>
+        <button class="btn btn-sm" id="kpush" title="Notifikasi pesanan baru">🔔</button>
+        <button class="btn btn-sm" id="recent">↩ Baru selesai</button>
+        <span class="conn" id="conn"></span>
+        <div class="clock" id="clock"></div>
+      </header>
+      <div class="kbody"><div class="kgrid" id="grid"></div></div>
+    </div>
+    <div class="sound-off" id="unlock"><button class="btn btn-primary btn-lg">🔊 Mulai — aktifkan suara notifikasi</button></div>`;
+    $('#unlock').onclick = () => { chime('new'); $('#unlock').remove(); };
+    $$('#st button').forEach((b) => (b.onclick = () => { K.station = b.dataset.s; localStorage.setItem('kds_station', K.station); render(); }));
+    $('#recent').onclick = openRecent;
+    $('#kpush').onclick = staffPushFlow;
+    installNudge('Layar Dapur', 'kitchen');
+    setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }); }, 1000);
+    setInterval(render, 15000);
+    await load(true);
+    let t;
+    connectEvents((e) => { if (e.type === 'order') { clearTimeout(t); t = setTimeout(load, 200); } },
+      (ok) => { $('#conn').style.background = ok ? 'var(--ok)' : 'var(--bad)'; if (ok) load(); });
+  })();
+
+  async function load(first) {
+    try { K.orders = await api.get('/api/orders?scope=kitchen'); } catch (e) { return toast(e.message, 'bad'); }
+    const fresh = K.orders.filter((o) => o.kitchen_status === 'queued' && !K.known.has(o.id + ':' + o.batch));
+    K.orders.forEach((o) => K.known.add(o.id + ':' + o.batch));
+    if (!first && fresh.length) { chime('new'); toast(`🔔 Pesanan baru: ${fresh.map((o) => o.queue_label).join(', ')}`, 'warn'); }
+    render();
+  }
+  const stationItems = (o) => o.items.filter((i) => i.sent && i.station !== 'none' && (K.station === 'all' || i.station === K.station));
+
+  function render() {
+    $$('#st button').forEach((b) => b.classList.toggle('active', b.dataset.s === K.station));
+    const list = K.orders.filter((o) => stationItems(o).length);
+    $('#c-q').textContent = list.filter((o) => o.kitchen_status === 'queued').length;
+    $('#c-p').textContent = list.filter((o) => o.kitchen_status === 'preparing').length;
+    $('#c-r').textContent = list.filter((o) => o.kitchen_status === 'ready').length;
+    const order = { preparing: 0, queued: 1, ready: 2 };
+    list.sort((a, b) => order[a.kitchen_status] - order[b.kitchen_status] || (a.sent_at || '').localeCompare(b.sent_at || ''));
+    $('#grid').innerHTML = list.length ? list.map(ticket).join('') : `<div class="empty" style="padding-top:18vh"><div class="ico">✨</div><h2>Semua pesanan beres!</h2><div>Pesanan baru akan muncul otomatis di sini.</div></div>`;
+    $$('.ticket').forEach((t) => {
+      const o = K.orders.find((x) => x.id === +t.dataset.id);
+      $$('.kitem', t).forEach((it) => (it.onclick = () => { const k = it.dataset.k; K.done[k] ? delete K.done[k] : (K.done[k] = 1); localStorage.setItem('kds_done', JSON.stringify(K.done)); it.classList.toggle('done'); }));
+      $$('[data-to]', t).forEach((b) => (b.onclick = () => setStatus(o, b.dataset.to)));
+    });
+  }
+  function ticket(o) {
+    const items = stationItems(o);
+    const mins = minsSince(o.sent_at);
+    const late = mins >= LATE_MIN && o.kitchen_status !== 'ready';
+    const next = { queued: ['preparing', '🔥 Mulai Masak', 'btn-primary'], preparing: ['ready', '✓ Siap Disajikan', 'btn-ok'], ready: ['served', o.type === 'dine_in' ? '🍽 Sudah Diantar' : '🛍 Sudah Diambil', ''] }[o.kitchen_status];
+    const prev = { preparing: 'queued', ready: 'preparing' }[o.kitchen_status];
+    let lastBatch = 0;
+    return `<div class="ticket ${o.kitchen_status} ${late ? 'late' : ''}" data-id="${o.id}">
+      <div class="th"><span class="qn">${esc(o.queue_label || '#' + o.code)}</span><span style="font-weight:700;opacity:.9">${o.table_name ? '🪑 ' + esc(o.table_name) : ORDER_TYPE_SHORT[o.type]}</span><span class="timer">${mins}′</span></div>
+      <div class="meta"><span class="badge">${ORDER_TYPE_SHORT[o.type]}</span>${o.customer_name ? `<span class="badge">👤 ${esc(o.customer_name)}</span>` : ''}${o.source === 'self' ? '<span class="badge badge-info">📱 Online</span>' : ''}<span class="badge">${fmtTime(o.sent_at)}</span></div>
+      ${o.note ? `<div class="onote">📝 ${esc(o.note)}</div>` : ''}
+      <div class="kitems">${items.map((i) => {
+        const sep = o.batch > 1 && i.batch !== lastBatch && i.batch > 1 ? `<div class="batch-sep">＋ TAMBAHAN #${i.batch - 1}</div>` : '';
+        lastBatch = i.batch; const k = o.id + ':' + i.id;
+        return `${sep}<div class="kitem ${K.done[k] ? 'done' : ''}" data-k="${k}"><span class="q">${i.qty}×</span><div class="grow"><div class="n">${esc(i.name)}</div>
+          ${i.options.length ? `<div class="o">${esc(optText(i.options))}</div>` : ''}${i.note ? `<div class="note">⚠ ${esc(i.note)}</div>` : ''}</div></div>`;
+      }).join('')}</div>
+      <div class="tactions">${prev ? `<button class="btn btn-icon" data-to="${prev}" title="Kembali">↩</button>` : ''}<button class="btn ${next[2]} grow" data-to="${next[0]}">${next[1]}</button></div>
+    </div>`;
+  }
+  async function setStatus(o, status) {
+    try {
+      await api.post(`/api/orders/${o.id}/kitchen`, { status });
+      if (status === 'ready') toast(`${o.queue_label} siap — pelanggan dipanggil 📣`, 'ok');
+      load();
+    } catch (e) { toast(e.message, 'bad'); }
+  }
+  async function openRecent() {
+    const list = await api.get('/api/orders?scope=kitchen_done').catch(() => []);
+    const m = openModal({ title: 'Baru selesai', body: list.length ? list.map((o) => `<div class="row between" style="padding:10px 0;border-bottom:1px solid var(--line)"><div><b>${esc(o.queue_label)}</b> <span class="muted">${esc(o.table_name || o.customer_name || '')} · ${fmtTime(o.served_at)}</span><div class="muted small">${o.items.map((i) => i.qty + '× ' + esc(i.name)).join(', ')}</div></div><button class="btn btn-sm" data-id="${o.id}">↩ Kembalikan</button></div>`).join('') : '<div class="empty">Belum ada</div>',
+      onMount: (el) => $$('[data-id]', el).forEach((b) => (b.onclick = async () => { await setStatus({ id: +b.dataset.id }, 'preparing'); m.close(); })) });
+  }
+  </script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+# Deploy ke VPS dengan HTTPS otomatis (Let's Encrypt via Caddy)
+#   1. Arahkan DNS domain (A record) ke IP VPS
+#   2. cp .env.example .env  → isi DOMAIN
+#   3. docker compose up -d
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      - PORT=3000
+      - DATA_DIR=/data
+    volumes:
+      - effixia-data:/data
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN:?isi DOMAIN di file .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  effixia-data:
+  caddy-data:
+  caddy-config:

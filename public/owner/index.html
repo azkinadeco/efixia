@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="/manifest/owner.webmanifest">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/owner-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Owner">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#f6f6fa">
+  <title>Owner · Effixia POS</title>
+  <link rel="stylesheet" href="/assets/core.css">
+  <style>
+    body { overscroll-behavior-y: none; }
+    .oapp { max-width: 640px; margin: 0 auto; min-height: 100vh; padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+    .page { padding: 0 16px 16px; }
+    .hero { border-radius: 22px; padding: 18px; color: #fff; background: linear-gradient(140deg, var(--brand), color-mix(in srgb, var(--brand) 50%, #ff7a3d)); box-shadow: 0 14px 34px color-mix(in srgb, var(--brand) 30%, transparent); }
+    .hero .big { font-size: 34px; font-weight: 800; letter-spacing: -.02em; margin: 2px 0; font-variant-numeric: tabular-nums; }
+    .hero .chg { display: inline-flex; padding: 3px 9px; border-radius: 99px; background: rgba(255,255,255,.2); font-weight: 700; font-size: 12px; }
+    .hero .minis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 16px; }
+    .hero .minis div { background: rgba(255,255,255,.14); border-radius: 12px; padding: 8px 10px; }
+    .hero .minis b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
+    .hero .minis span { font-size: 11px; opacity: .85; }
+    .sec { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px; margin-top: 12px; }
+    .sec h3 { font-size: 15px; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+    .live { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .live div { background: var(--line-2); border-radius: 12px; padding: 10px 6px; text-align: center; }
+    .live b { display: block; font-size: 20px; }
+    .live span { font-size: 11px; color: var(--ink-3); font-weight: 600; }
+    .live .hot { background: var(--warn-50); color: var(--warn); }
+    .spark { display: flex; align-items: flex-end; gap: 6px; height: 110px; }
+    .spark .b { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; height: 100%; justify-content: flex-end; }
+    .spark .c { width: 100%; background: var(--brand-100); border-radius: 6px 6px 2px 2px; min-height: 3px; }
+    .spark .b.today .c { background: var(--brand); }
+    .spark span { font-size: 10px; color: var(--ink-3); }
+    .hb { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13px; }
+    .hb .t { width: 40%; }
+    .hb .tr { flex: 1; height: 8px; border-radius: 99px; background: var(--line-2); overflow: hidden; }
+    .hb .f { height: 100%; background: var(--brand); border-radius: 99px; }
+    .hb .v { width: 84px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .mrow { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line-2); }
+    .mrow:last-child { border-bottom: 0; }
+    .stockctl { display: flex; align-items: center; gap: 4px; }
+    .stockctl button { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font-weight: 800; cursor: pointer; }
+    .stockctl b { min-width: 30px; text-align: center; }
+    .orow { padding: 12px; border: 1px solid var(--line); border-radius: 14px; margin-bottom: 8px; background: var(--card); }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script src="/assets/core.js"></script>
+  <script src="/owner/owner.js"></script>
+</body>
+</html>

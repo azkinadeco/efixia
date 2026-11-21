@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="manifest" href="/manifest/order.webmanifest">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/order-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#ffffff">
+  <title>Antrean & Reservasi</title>
+  <link rel="stylesheet" href="/assets/core.css">
+  <style>
+    .wrap { max-width: 520px; margin: 0 auto; min-height: 100vh; background: var(--card); padding-bottom: calc(30px + env(safe-area-inset-bottom)); }
+    .hero { padding: calc(24px + env(safe-area-inset-top)) 20px 22px; background: linear-gradient(140deg, var(--brand), color-mix(in srgb, var(--brand) 55%, #ff7a3d)); color: #fff; border-radius: 0 0 26px 26px; }
+    .hero .lg { width: 52px; height: 52px; border-radius: 15px; background: rgba(255,255,255,.2); display: flex; align-items: center; justify-content: center; font-size: 28px; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+    .stats div { background: rgba(255,255,255,.16); border-radius: 14px; padding: 10px 12px; }
+    .stats b { font-size: 22px; display: block; }
+    .body { padding: 18px 20px; }
+    .ticket { border-radius: 24px; padding: 26px 18px; text-align: center; background: var(--brand-50); }
+    .ticket.called { background: var(--ok-50); animation: glow 1.2s ease infinite; }
+    .ticket .n { font-size: 72px; font-weight: 800; color: var(--brand); letter-spacing: -.02em; line-height: 1; }
+    .ticket.called .n { color: var(--ok); }
+    @keyframes glow { 50% { box-shadow: 0 0 0 10px var(--ok-50); } }
+    .pax { display: flex; gap: 8px; flex-wrap: wrap; }
+    .pax button { width: 48px; height: 48px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); font-weight: 800; font-size: 16px; cursor: pointer; }
+    .pax button.on { border-color: var(--brand); background: var(--brand-50); color: var(--brand); }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="app"><div class="empty" style="padding-top:40vh"><div class="spinner" style="margin:auto"></div></div></div>
+  <script src="/assets/core.js"></script>
+  <script>
+    const A = { s: {}, tab: new URLSearchParams(location.search).get('mode') === 'reservasi' ? 'res' : 'wl', pax: 2, wl: lsGet('effixia_wl', null), res: lsGet('effixia_res', null), last: null };
+    const app = $('#app');
+    (async function () {
+      A.s = await api.get('/api/settings/public').catch(() => ({}));
+      applyTheme(A.s.theme_color); document.title = (A.s.store_name || '') + ' · Antrean & Reservasi';
+      if (A.wl && Date.now() - A.wl.at > 12 * 3600e3) { A.wl = null; lsSet('effixia_wl', null); }
+      A.wl ? track() : render();
+      connectEvents((e) => {
+        if (A.wl && (e.type === 'waitlist' || e.type === 'waitlist_call')) track(e.type === 'waitlist_call' && e.token === A.wl.token);
+      });
+      setInterval(() => A.wl && track(), 20000);
+    })();
+    function hero(extra = '') {
+      return `<div class="hero"><div class="row" style="gap:12px"><div class="lg">${esc(A.s.logo_emoji || '🍽️')}</div><div><h2>${esc(A.s.store_name || '')}</h2><div style="opacity:.9;font-size:13px">${esc(A.s.address || 'Antrean meja & reservasi online')}</div></div></div>${extra}</div>`;
+    }
+    function render() {
+      const wlOn = A.s.waitlist_enabled !== '0'; const resOn = A.s.reservation_enabled !== '0';
+      if (!wlOn && A.tab === 'wl') A.tab = 'res';
+      const tom = new Date(); const today = `${tom.getFullYear()}-${String(tom.getMonth() + 1).padStart(2, '0')}-${String(tom.getDate()).padStart(2, '0')}`;
+      app.innerHTML = hero() + `<div class="body">
+        <div class="seg full" style="margin-bottom:18px">${wlOn ? `<button data-t="wl" class="${A.tab === 'wl' ? 'active' : ''}">🧍 Antre meja sekarang</button>` : ''}${resOn ? `<button data-t="res" class="${A.tab === 'res' ? 'active' : ''}">📅 Reservasi</button>` : ''}</div>
+        ${A.tab === 'wl' ? `<div class="col" style="gap:14px">
+            <div class="field"><label>Nama</label><input class="input" id="n" placeholder="Nama kamu" value="${esc(lsGet('effixia_me', {}).name || '')}"></div>
+            <div class="field"><label>Jumlah orang</label><div class="pax">${[1, 2, 3, 4, 5, 6, 8, 10].map((n) => `<button data-p="${n}" class="${A.pax === n ? 'on' : ''}">${n}${n === 10 ? '+' : ''}</button>`).join('')}</div></div>
+            <div class="field"><label>No. WhatsApp <span class="muted">(opsional — dikabari saat meja siap)</span></label><input class="input" id="ph" inputmode="tel" placeholder="08xxxxxxxxxx" value="${esc(lsGet('effixia_me', {}).phone || '')}"></div>
+            <button class="btn btn-primary btn-lg btn-block" id="go">Ambil Nomor Antrean</button>
+            <div class="muted small center">Kamu bisa menunggu di sekitar lokasi — halaman ini akan berbunyi & bergetar saat dipanggil.</div></div>`
+          : A.res ? resDone() : `<div class="col" style="gap:14px">
+            <div class="grid-2"><div class="field"><label>Nama</label><input class="input" id="n" value="${esc(lsGet('effixia_me', {}).name || '')}"></div><div class="field"><label>No. WhatsApp *</label><input class="input" id="ph" inputmode="tel" value="${esc(lsGet('effixia_me', {}).phone || '')}"></div></div>
+            <div class="grid-2"><div class="field"><label>Tanggal</label><input type="date" class="input" id="d" min="${today}" value="${today}"></div><div class="field"><label>Jam</label><input type="time" class="input" id="tm" value="19:00"></div></div>
+            <div class="field"><label>Jumlah orang</label><div class="pax">${[2, 3, 4, 5, 6, 8, 10, 15].map((n) => `<button data-p="${n}" class="${A.pax === n ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+            <div class="field"><label>Catatan</label><input class="input" id="nt" placeholder="mis. ulang tahun, butuh kursi bayi"></div>
+            <button class="btn btn-primary btn-lg btn-block" id="go">Kirim Reservasi</button>
+            <div class="muted small center">Reservasi akan dikonfirmasi oleh restoran via WhatsApp.</div></div>`}
+        <a class="btn btn-block" href="/order/" style="margin-top:18px">🍽 Lihat menu</a></div>`;
+      $$('[data-t]').forEach((b) => (b.onclick = () => { A.tab = b.dataset.t; render(); }));
+      $$('[data-p]').forEach((b) => (b.onclick = () => { A.pax = +b.dataset.p; haptic(); $$('[data-p]').forEach((x) => x.classList.toggle('on', x === b)); }));
+      if ($('#new-res')) $('#new-res').onclick = () => { A.res = null; lsSet('effixia_res', null); render(); };
+      const go = $('#go'); if (!go) return;
+      go.onclick = async () => {
+        const name = $('#n').value.trim(); const phone = $('#ph').value.trim();
+        if (!name) return toast('Isi nama dulu ya', 'warn');
+        lsSet('effixia_me', { name, phone });
+        go.disabled = true;
+        try {
+          if (A.tab === 'wl') {
+            const r = await api.post('/api/public/waitlist', { name, phone, party_size: A.pax });
+            A.wl = { token: r.token, at: Date.now() }; lsSet('effixia_wl', A.wl); chime('new'); track();
+          } else {
+            const r = await api.post('/api/public/reservations', { name, phone, party_size: A.pax, date: $('#d').value, time: $('#tm').value, note: $('#nt').value });
+            A.res = { token: r.token }; lsSet('effixia_res', A.res); toast('Reservasi terkirim ✓', 'ok'); render();
+          }
+        } catch (e) { toast(e.message, 'bad'); go.disabled = false; }
+      };
+      if (A.res && A.tab === 'res') refreshRes();
+    }
+    function resDone() { return `<div id="resbox"><div class="ticket"><div style="font-size:40px">📅</div><h2>Reservasi terkirim</h2><div class="muted" id="resinfo">Memuat…</div></div><button class="btn btn-block" id="new-res" style="margin-top:12px">Buat reservasi lain</button></div>`; }
+    async function refreshRes() {
+      const r = await api.get('/api/public/reservations/' + A.res.token).catch(() => null);
+      const box = $('#resinfo'); if (!box) return;
+      if (!r) { box.textContent = 'Reservasi tidak ditemukan'; return; }
+      const st = { booked: '⏳ Menunggu konfirmasi', confirmed: '✅ Terkonfirmasi', arrived: '🎉 Sudah datang', cancelled: '❌ Dibatalkan', noshow: 'Tidak datang' }[r.status];
+      box.innerHTML = `<b>${esc(r.name)}</b> · ${r.party_size} orang<br>${new Date(r.date + 'T00:00').toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' })} · ${esc(r.time)}<div style="margin-top:10px;font-weight:800;font-size:16px">${st}</div>${r.table_name ? `<div class="badge badge-brand" style="margin-top:6px">🪑 ${esc(r.table_name)}</div>` : ''}`;
+    }
+    async function track(justCalled) {
+      const w = await api.get('/api/public/waitlist/' + A.wl.token).catch(() => null);
+      if (!w) { A.wl = null; lsSet('effixia_wl', null); return render(); }
+      if ((justCalled || (A.last && A.last !== 'called')) && w.status === 'called') { chime('ready'); haptic([400, 150, 400, 150, 400]); toast('🎉 Meja kamu sudah siap!', 'ok'); }
+      A.last = w.status;
+      const called = w.status === 'called';
+      const done = ['seated', 'cancelled', 'noshow'].includes(w.status);
+      app.innerHTML = hero(`<div class="stats"><div><b>${w.waiting_total}</b>tamu menunggu</div><div><b>~${Math.max(5, (w.position + 1) * 7)} mnt</b>perkiraan tunggu</div></div>`) + `<div class="body">
+        <div class="ticket ${called ? 'called' : ''}"><div class="muted small" style="font-weight:800;letter-spacing:.1em">NOMOR ANTREAN</div><div class="n">${esc(w.label)}</div>
+          <div style="margin-top:8px"><b>${esc(w.name)}</b> · ${w.party_size} orang</div>
+          <h2 style="margin-top:14px">${called ? `🎉 Silakan masuk${w.table_name ? ' — ' + esc(w.table_name) : ''}!` : w.status === 'seated' ? '😋 Selamat menikmati!' : w.status === 'cancelled' ? 'Antrean dibatalkan' : w.status === 'noshow' ? 'Antrean dilewati' : w.position === 0 ? 'Kamu berikutnya! 🙌' : `${w.position} antrean di depanmu`}</h2>
+          ${called ? '<div class="muted" style="margin-top:4px">Tunjukkan nomor ini ke pelayan</div>' : ''}</div>
+        ${!done ? '<button class="btn btn-block" id="cancel" style="margin-top:14px;color:var(--bad)">Batalkan antrean</button>' : '<button class="btn btn-primary btn-block" id="again" style="margin-top:14px">Ambil antrean baru</button>'}
+        <a class="btn btn-block" href="/order/" style="margin-top:10px">🍽 Lihat menu sambil menunggu</a>
+        <div class="muted small center" style="margin-top:14px">Halaman update otomatis. Biarkan tetap terbuka.</div></div>`;
+      if ($('#cancel')) $('#cancel').onclick = async () => { if (!(await confirmDialog('Batalkan antrean ini?', { ok: 'Ya, batalkan', danger: true }))) return; await api.post(`/api/public/waitlist/${A.wl.token}/cancel`).catch(() => { }); track(); };
+      if ($('#again')) $('#again').onclick = () => { A.wl = null; lsSet('effixia_wl', null); render(); };
+    }
+  </script>
+</body>
+</html>
