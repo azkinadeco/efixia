@@ -264,3 +264,80 @@ body:has(.cartbar:not(.hidden)) .install-nudge { bottom: calc(86px + env(safe-ar
 }
 html, body { -webkit-text-size-adjust: 100%; }
 .grid, .cart-items, .board-body, .modal-body, .cb, .kbody { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+
+/* =====================================================================
+   DESIGN SYSTEM v2 — lebih tenang, sederhana, proporsional HP & PC
+   ===================================================================== */
+:root {
+  --ink: #0f172a; --ink-2: #475569; --ink-3: #94a3b8;
+  --line: #e6e8ee; --line-2: #f2f4f7; --bg: #f6f7f9; --card: #ffffff;
+  --radius: 16px; --radius-sm: 11px;
+  --shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 4px 14px rgba(15, 23, 42, .05);
+  --shadow-lg: 0 24px 60px rgba(15, 23, 42, .18);
+  --tap: 44px;
+}
+.dark { --ink: #f1f5f9; --ink-2: #cbd5e1; --ink-3: #7c8799; --line: #262a36; --line-2: #1c1f29; --bg: #0f1117; --card: #161922; }
+body { font-size: 14px; letter-spacing: -.005em; }
+@media (max-width: 600px) { body { font-size: 15px; } }
+h1 { font-weight: 800; } h2, h3 { font-weight: 700; }
+.ic-wrap { display: inline-flex; flex: none; line-height: 0; }
+.ic { display: block; }
+
+/* tombol */
+.btn { height: var(--tap); border-radius: var(--radius-sm); gap: 7px; font-weight: 600; border-color: var(--line); box-shadow: 0 1px 1px rgba(15, 23, 42, .03); }
+.btn-primary { box-shadow: 0 1px 2px rgba(15, 23, 42, .12), 0 4px 12px color-mix(in srgb, var(--brand) 25%, transparent); }
+.btn-ghost, .btn-soft { box-shadow: none; }
+.btn-sm { height: 34px; border-radius: 9px; gap: 5px; }
+.btn-lg { height: 52px; border-radius: 14px; }
+.btn .ic-wrap { opacity: .9; }
+
+/* chip, seg, badge */
+.chip { height: 36px; border: 1px solid transparent; background: var(--line-2); color: var(--ink-2); font-weight: 600; gap: 6px; }
+.chip:hover { border-color: var(--line); background: var(--card); }
+.chip.active { background: var(--ink); color: var(--card); border-color: var(--ink); }
+.seg { background: var(--line-2); border-radius: 12px; padding: 3px; }
+.seg button { height: 34px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.badge { border-radius: 99px; height: 22px; padding: 0 9px; font-weight: 600; gap: 4px; }
+.badge .ic { width: 12px; height: 12px; }
+
+/* kartu, input, tabel */
+.card { border-radius: var(--radius); border-color: var(--line); }
+.input, select.input, textarea.input { height: var(--tap); border-radius: var(--radius-sm); border-color: var(--line); background: var(--card); }
+textarea.input { height: auto; }
+.input::placeholder { color: var(--ink-3); }
+.field > label, .label { font-size: 12.5px; color: var(--ink-2); }
+.tbl th { text-transform: none; letter-spacing: 0; font-size: 12.5px; color: var(--ink-3); font-weight: 600; background: var(--line-2); }
+.tbl th:first-child { border-top-left-radius: 10px; } .tbl th:last-child { border-top-right-radius: 10px; }
+.tbl td { border-bottom-color: var(--line-2); }
+
+/* modal: lebih lega, footer menempel di bawah */
+.modal { border-radius: 22px; }
+.modal-head { padding: 20px 22px 10px; }
+.modal-head h3 { font-size: 18px; display: flex; align-items: center; gap: 8px; }
+.modal-body { padding: 4px 22px 18px; }
+.modal-foot { border-top: 1px solid var(--line-2); background: var(--card); border-radius: 0 0 22px 22px; padding: 14px 22px; position: sticky; bottom: 0; flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .modal, .modal.wide, .modal.xwide { border-radius: 22px 22px 0 0; }
+  .modal-foot { border-radius: 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+  .modal-foot .btn-lg { flex: 1; }
+  .modal-head { padding: 14px 18px 6px; } .modal-body { padding: 4px 18px 16px; }
+}
+/* toast: di HP muncul di bawah supaya tidak menutupi header */
+.toast { border-radius: 14px; font-weight: 600; font-size: 14px; }
+@media (max-width: 600px) {
+  .toasts { top: auto; bottom: calc(92px + env(safe-area-inset-bottom)); width: calc(100% - 32px); }
+  .toast { width: 100%; justify-content: center; text-align: center; }
+}
+.empty { color: var(--ink-3); }
+.empty .ico { opacity: .7; }
+/* layar PIN lebih bersih */
+.pin-card { border-radius: 26px; box-shadow: var(--shadow); }
+.pin-key { border-radius: 16px; height: 60px; font-weight: 600; background: var(--line-2); border-color: transparent; }
+.pin-key:hover { background: var(--line); }
+/* tab bar bawah: ikon garis */
+.tabbar { border-top-color: var(--line); padding-top: 8px; }
+.tabbar button, .tabbar a { gap: 4px; font-weight: 600; color: var(--ink-3); }
+.tabbar .ti { filter: none; opacity: 1; font-size: 0; display: flex; }
+.tabbar .ti .ic, .tabbar .ic { width: 23px; height: 23px; }
+.tabbar .active .ti { transform: none; }
+.tabbar .active { color: var(--brand); }

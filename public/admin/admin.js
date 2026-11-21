@@ -852,3 +852,16 @@ async function analytics(el) {
   $('#af').onchange = (e) => { st.from = e.target.value; route(); };
   $('#at').onchange = (e) => { st.to = e.target.value; route(); };
 }
+
+// ================================================================ TABEL RESPONSIF
+// Di HP tiap baris tabel tampil sebagai kartu: label kolom diambil dari judul tabel (data-label).
+(function labelTables() {
+  const run = () => document.querySelectorAll('.tbl').forEach((t) => {
+    const heads = [...t.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+    if (!heads.length) return;
+    t.classList.add('tbl-cards');
+    t.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => { if (td.dataset.label == null) td.dataset.label = heads[i] || ''; }));
+  });
+  let p = false;
+  new MutationObserver(() => { if (p) return; p = true; requestAnimationFrame(() => { p = false; run(); }); }).observe(document.body, { childList: true, subtree: true });
+})();

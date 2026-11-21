@@ -73,12 +73,49 @@
       .cards2 { grid-template-columns: 1fr; }
       .grid-3 { grid-template-columns: 1fr 1fr; }
     }
+    /* ===== Back Office v2 ===== */
+    .side { border-right-color: var(--line); padding: 14px 10px; gap: 2px; }
+    .side a.nav { padding: 9px 12px; gap: 10px; font-size: 13.5px; }
+    .side a.nav .ic { width: 17px; height: 17px; opacity: .8; }
+    .side .sep { padding: 14px 12px 4px; font-size: 10.5px; }
+    .main { padding: 22px 28px 60px; max-width: 1400px; }
+    .ph h1 { font-size: 22px; }
+    .kpi .v { font-size: 22px; }
+    .card h3 { font-size: 14.5px; display: flex; align-items: center; gap: 6px; }
+    @media (max-width: 900px) {
+      .main { padding: 12px 12px 40px; }
+      .ph { gap: 8px; margin-bottom: 14px; position: sticky; top: 0; z-index: 20; background: var(--bg); padding: calc(6px + env(safe-area-inset-top)) 0 8px; }
+      .ph h1 { font-size: 19px; min-width: 0; }
+      .ph .btn { height: 38px; padding: 0 12px; }
+      .kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
+      .kpi { padding: 12px; } .kpi .v { font-size: 18px; }
+      .form-sec { padding: 16px; }
+      .toggle-row { flex-wrap: wrap; }
+      .vchoice { grid-template-columns: 1fr 100px 36px; }
+    }
+    @media (max-width: 600px) { .grid-2, .grid-3 { grid-template-columns: 1fr !important; } .kpis { grid-template-columns: 1fr 1fr; } }
+    /* tabel → kartu di HP */
+    @media (max-width: 700px) {
+      .tbl-cards thead { display: none; }
+      .tbl-cards, .tbl-cards tbody { display: block; width: 100%; }
+      .tbl-cards tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 12px 14px; border-bottom: 1px solid var(--line-2); }
+      .tbl-cards tbody tr:hover td { background: none; }
+      .tbl-cards td { display: flex; flex-direction: column; gap: 1px; padding: 2px 0; border: 0; text-align: left !important; min-width: 0; }
+      .tbl-cards td::before { content: attr(data-label); font-size: 11px; color: var(--ink-3); font-weight: 600; }
+      .tbl-cards td[data-label=""]::before { display: none; }
+      .tbl-cards td:first-child, .tbl-cards td:nth-child(2):has(b) { grid-column: 1 / -1; }
+      .tbl-cards td:last-child:has(.btn) { grid-column: 1 / -1; flex-direction: row; justify-content: flex-end; gap: 6px; }
+      .tbl-cards td:last-child:has(.btn)::before { display: none; }
+      .tbl-cards td.num { font-variant-numeric: tabular-nums; }
+      .tbl-wrap { overflow: visible; }
+    }
   </style>
 </head>
 <body>
   <div id="root"></div>
   <script src="/assets/pricing.js"></script>
   <script src="/assets/core.js"></script>
+  <script src="/assets/icons.js"></script>
   <script src="/admin/admin.js"></script>
 </body>
 </html>

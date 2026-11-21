@@ -26,11 +26,15 @@
     .pax { display: flex; gap: 8px; flex-wrap: wrap; }
     .pax button { width: 48px; height: 48px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); font-weight: 800; font-size: 16px; cursor: pointer; }
     .pax button.on { border-color: var(--brand); background: var(--brand-50); color: var(--brand); }
+
+    body { background: var(--bg); }
+    @media (min-width: 640px) { .wrap { margin: 28px auto; min-height: auto; border-radius: 26px; overflow: hidden; box-shadow: var(--shadow); } .hero { border-radius: 0; } }
   </style>
 </head>
 <body>
   <div class="wrap" id="app"><div class="empty" style="padding-top:40vh"><div class="spinner" style="margin:auto"></div></div></div>
   <script src="/assets/core.js"></script>
+  <script src="/assets/icons.js"></script>
   <script>
     const A = { s: {}, tab: new URLSearchParams(location.search).get('mode') === 'reservasi' ? 'res' : 'wl', pax: 2, wl: lsGet('effixia_wl', null), res: lsGet('effixia_res', null), last: null };
     const app = $('#app');

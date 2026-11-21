@@ -51,7 +51,8 @@ async function loadShift() {
 }
 
 function newCart() {
-  return { id: null, code: null, queue_label: null, status: null, type: st.settings.tables_enabled === '1' ? 'dine_in' : 'take_away',
+  // default: restoran = makan di tempat; kafe/bakery/kedai = takeaway (paling sering)
+  return { id: null, code: null, queue_label: null, status: null, type: st.settings.tables_enabled === '1' && st.settings.business_type === 'resto' ? 'dine_in' : 'take_away',
     table_id: null, customer_name: '', customer_phone: '', note: '', items: [], discount_type: '', discount_value: 0, voucher_code: '' };
 }
 function resetCart() { st.cart = newCart(); st.voucher = null; renderCart(); renderGrid(); }
@@ -284,7 +285,7 @@ function renderCart() {
       <div class="seg full" id="otype">${['dine_in', 'take_away', 'delivery'].map((k) => `<button data-t="${k}" class="${c.type === k ? 'active' : ''}">${ORDER_TYPE_SHORT[k]}</button>`).join('')}</div>
       ${c.type === 'delivery' ? `<div class="seg full" id="ochan">${Object.entries(CHANNEL_LABEL).map(([k, v]) => `<button data-ch="${k}" class="${(c.channel || '') === k ? 'active' : ''}">${v}${k && channelMarkup()[k] ? ` <span class="muted small">+${channelMarkup()[k]}%</span>` : ''}</button>`).join('')}</div>` : ''}
       <div class="cart-meta" style="${tablesOn ? '' : 'grid-template-columns:1fr'}">
-        ${tablesOn ? `<button class="meta-btn ${tbl ? 'set' : ''}" id="pick-table" ${c.type !== 'dine_in' ? 'disabled style="opacity:.45"' : ''}>🪑<div class="grow"><div class="k">Meja</div><div class="v ellipsis">${tbl ? esc(tbl.name) : 'Pilih meja'}</div></div></button>` : ''}
+        ${tablesOn ? `<button class="meta-btn ${tbl ? 'set' : ''}" id="pick-table" title="Memilih meja otomatis menjadi makan di tempat">🪑<div class="grow"><div class="k">Meja</div><div class="v ellipsis">${tbl ? esc(tbl.name) : 'Pilih meja'}</div></div></button>` : ''}
         <button class="meta-btn ${c.customer_name ? 'set' : ''}" id="pick-cust">👤<div class="grow"><div class="k">Pelanggan</div><div class="v ellipsis">${esc(c.customer_name || 'Tambah nama')}</div></div></button>
       </div>
     </div>
@@ -569,13 +570,14 @@ function payload(extra = {}) {
   };
 }
 let busy = false;
-async function saveCart(send) {
+async function saveCart(send, { forPay = false } = {}) {
   if (busy) throw new Error('Sedang memproses…');
   busy = true;
   try {
     const c = st.cart;
     if (!c.items.length) throw new Error('Keranjang masih kosong');
-    if (c.type === 'dine_in' && st.settings.tables_enabled === '1' && !c.table_id && !c.customer_name) throw new Error('Pilih meja atau isi nama pelanggan dulu');
+    // bayar langsung tidak perlu meja/nama; simpan bill & kirim dapur perlu identitas supaya pesanan bisa ditemukan
+    if (!forPay && c.type === 'dine_in' && st.settings.tables_enabled === '1' && !c.table_id && !c.customer_name) throw new Error('Pilih meja atau isi nama pelanggan dulu');
     return await withApproval((ap) => (c.id ? api.put(`/api/orders/${c.id}`, payload({ send, ...ap })) : api.post('/api/orders', payload({ send, ...ap }))));
   } finally { busy = false; }
 }
@@ -590,7 +592,7 @@ async function doSend() {
 async function doPay() {
   if (!st.cart.items.length) return;
   try {
-    const o = await saveCart(false);
+    const o = await saveCart(false, { forPay: true });
     Object.assign(st.cart, { id: o.id, code: o.code, queue_label: o.queue_label });
     st.cart.items = o.items.map(mapItem);
     renderCart();

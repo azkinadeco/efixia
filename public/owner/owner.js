@@ -17,7 +17,7 @@ const chg = (a, b) => (b ? Math.round(((a - b) / b) * 100) : a ? 100 : 0);
   root.innerHTML = `<div class="oapp"><header class="app-head"><div class="grow"><h1 id="title">${esc(s.store_name)}</h1><div class="muted small" id="sub"></div></div><span class="conn" id="conn"></span></header><div id="ptr"></div><main class="page" id="page"></main></div>
     <nav class="tabbar" id="tabbar" style="max-width:640px;margin:0 auto">
       <button data-t="home"><span class="ti">📊</span>Ringkasan</button><button data-t="orders"><span class="ti">📋</span>Pesanan<span class="count hidden" id="c-p"></span></button>
-      <button data-t="menu"><span class="ti">🍔</span>Menu & Stok</button><button data-t="me"><span class="ti">👤</span>Akun</button></nav>`;
+      <button data-t="menu"><span class="ti">🍔</span>Menu</button><button data-t="me"><span class="ti">👤</span>Akun</button></nav>`;
   $$('#tabbar button').forEach((b) => (b.onclick = () => { haptic(8); O.tab = b.dataset.t; render(); scrollTo(0, 0); }));
   pullToRefresh($('#ptr'), load);
   await load();
@@ -66,7 +66,7 @@ function home() {
     <div class="hero"><div style="opacity:.9;font-weight:600">Penjualan hari ini</div><div class="big">${rp(s.net)}</div>
       <span class="chg">${c >= 0 ? '▲' : '▼'} ${Math.abs(c)}% vs kemarin (${rp(yday.summary.net)})</span>
       <div class="minis"><div><b>${fmtNum(s.transactions)}</b><span>Transaksi</span></div><div><b>${rp(s.avg)}</b><span>Rata-rata</span></div><div><b>${rp(s.profit)}</b><span>Laba kotor</span></div></div></div>
-    <div class="sec"><h3>🟢 Live sekarang</h3><div class="live">
+    <div class="sec"><h3><span class="dot" style="color:var(--ok)"></span> Live sekarang</h3><div class="live">
       <div class="${open.some((o) => o.status === 'pending') ? 'hot' : ''}"><b>${open.filter((o) => o.status === 'pending').length}</b><span>Konfirmasi</span></div>
       <div><b>${open.filter((o) => ['queued', 'preparing'].includes(o.kitchen_status)).length}</b><span>Di dapur</span></div>
       <div><b>${open.filter((o) => o.kitchen_status === 'ready').length}</b><span>Siap</span></div>

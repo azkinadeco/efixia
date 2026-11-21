@@ -196,3 +196,88 @@ html.standalone .topbar { height: calc(60px + env(safe-area-inset-top)); padding
 .qris-box { margin-top: 12px; display: flex; gap: 14px; align-items: center; padding: 12px; border: 1px dashed var(--line); border-radius: 12px; }
 .qris-box img { width: 140px; height: 140px; object-fit: contain; background: #fff; border-radius: 8px; flex: none; }
 @media (max-width: 1000px) { .wl-grid { grid-template-columns: 1fr; } }
+
+/* =====================================================================
+   KASIR v2 — lebih ringkas di PC, nyaman di HP
+   ===================================================================== */
+.app { background: var(--bg); }
+.topbar { height: 62px; gap: 10px; padding: 0 14px; border-bottom-color: var(--line); }
+.brand-logo { width: 34px; height: 34px; border-radius: 10px; font-size: 18px; }
+.brand-name { font-size: 15px; }
+.nav { gap: 2px; margin-left: 6px; }
+.nav button { height: 38px; padding: 0 12px; border-radius: 10px; font-weight: 600; gap: 7px; color: var(--ink-2); }
+.nav button .ic { width: 17px; height: 17px; opacity: .85; }
+.nav button.active { background: var(--brand-50); color: var(--brand); }
+.top-right .btn-sm { height: 36px; }
+.user-btn { height: 40px; padding: 3px 12px 3px 3px; gap: 8px; }
+.avatar { width: 32px; height: 32px; }
+
+/* katalog */
+.catalog-head { padding: 14px 16px 8px; gap: 10px; }
+.search input { height: 44px; border-radius: 12px; background: var(--card); }
+.cats { gap: 6px; }
+.cats .chip { height: 34px; padding: 0 13px; font-size: 13.5px; }
+.grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 10px; padding: 6px 16px 90px; }
+.pcard { padding: 8px; gap: 6px; border-radius: 14px; border-color: var(--line); box-shadow: none; }
+.pcard .thumb { aspect-ratio: 16 / 10; font-size: 36px; border-radius: 10px; }
+.pcard .pname { font-size: 13.5px; font-weight: 600; min-height: 2.5em; padding: 0 2px; }
+.pcard .pprice { font-size: 14px; font-weight: 700; color: var(--ink); }
+.pcard .row.between { padding: 0 2px 2px; }
+.pcard .tag { top: 12px; left: 12px; }
+.pcard .incart { top: 12px; right: 12px; min-width: 24px; height: 24px; font-size: 12px; }
+@media (hover: hover) { .pcard:hover { border-color: var(--brand-100); box-shadow: var(--shadow); } }
+
+/* keranjang */
+.cart { width: 380px; border-left-color: var(--line); }
+.cart-head { padding: 14px 16px 12px; gap: 10px; border-bottom-color: var(--line-2); }
+.cart-title h3 { font-size: 16px; }
+.cart-meta { gap: 8px; }
+.meta-btn { height: 46px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); }
+.meta-btn.set { background: var(--brand-50); border-color: transparent; }
+.meta-btn .k { font-size: 11px; } .meta-btn .v { font-size: 13.5px; }
+.cart-items { padding: 4px 8px; }
+.line { padding: 10px 8px; border-bottom: 1px solid var(--line-2); border-radius: 0; }
+.line:last-child { border-bottom: 0; }
+.line .name { font-size: 14px; font-weight: 600; }
+.qty { background: var(--line-2); border-radius: 10px; }
+.qty button { width: 30px; height: 30px; box-shadow: none; border: 1px solid var(--line); }
+.cart-foot { padding: 12px 16px 14px; gap: 10px; border-top-color: var(--line); }
+.cart-foot > .row .btn { height: 36px; background: var(--line-2); color: var(--ink-2); }
+.sum .r { font-size: 13.5px; }
+.sum .r.total { font-size: 19px; }
+.actions .btn:not(.pay-btn) { height: 40px; font-size: 13.5px; }
+.pay-btn { height: 54px; font-size: 16px; border-radius: 14px; }
+
+/* papan pesanan, meja, riwayat */
+.board-head { padding: 12px 16px; background: var(--card); border-bottom-color: var(--line); }
+.board-body { padding: 16px; }
+.ocards { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.ocard { border-radius: 14px; padding: 14px; gap: 8px; border-color: var(--line); }
+.ocard .qno { font-size: 19px; }
+.tcell { border-radius: 14px; border-width: 1.5px; }
+.tcell .tname { font-size: 15px; }
+
+/* pembayaran */
+.methods { gap: 6px; }
+.method { height: 48px; border-radius: 12px; border-width: 1.5px; font-size: 13.5px; gap: 6px; }
+.pay-total .amt { font-size: 34px; }
+
+/* --- HP --- */
+@media (max-width: 860px) {
+  .topbar { height: 56px; }
+  html.standalone .topbar { height: calc(56px + env(safe-area-inset-top)); }
+  .catalog-head { padding: 10px 12px 6px; gap: 8px; }
+  .search input { height: 42px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; padding: 4px 12px 150px; }
+  .pcard .thumb { aspect-ratio: 4 / 3; font-size: 34px; }
+  .cart { width: 100%; }
+  .cart-fab { height: 56px; border-radius: 16px; font-size: 15px; }
+  .ocards { grid-template-columns: 1fr; }
+  .methods { grid-template-columns: repeat(3, 1fr); }
+  .method { height: 46px; font-size: 12.5px; }
+  .cart-head { padding: calc(10px + env(safe-area-inset-top)) 14px 10px; }
+}
+@media (min-width: 1500px) { .grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); } .cart { width: 420px; } }
+
+@media (max-width: 860px) { .cart { visibility: hidden; transition: transform .25s ease, visibility 0s linear .25s; } .cart.open { visibility: visible; transition: transform .25s ease, visibility 0s; } }
+@media (min-width: 600px) and (max-width: 860px) { .grid { grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px; } }
