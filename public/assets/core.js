@@ -35,7 +35,14 @@ async function api(method, url, body) {
   let res;
   try { res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
   catch { const e = new Error('Tidak terhubung ke server. Periksa koneksi.'); e.offline = true; throw e; }
-  const data = await res.json().catch(() => ({}));
+  const ct = res.headers.get('content-type') || '';
+  const data = ct.includes('json') ? await res.json().catch(() => ({})) : {};
+  // server tidak menjalankan API (mis. hanya file statis di Vercel) → pesan jelas, bukan loading tanpa akhir
+  if (!ct.includes('json') && url.startsWith('/api/') && (res.status === 404 || res.status === 405 || res.status >= 500 || res.ok)) {
+    const e = new Error('Server Effixia tidak ditemukan di alamat ini (API tidak merespons).'); e.status = res.status; e.noApi = true;
+    window.dispatchEvent(new CustomEvent('effixia:noapi'));
+    throw e;
+  }
   if (res.status === 401 && Auth.token && !url.includes('/auth/login')) { Auth.token = null; window.dispatchEvent(new Event('effixia:logout')); }
   if (!res.ok) { const e = new Error(data.error || `Error ${res.status}`); e.status = res.status; e.code = data.code; throw e; }
   return data;
@@ -500,3 +507,15 @@ function cycleTheme() {
   return next;
 }
 const themeLabel = () => ({ light: '☀️ Terang', dark: '🌙 Gelap', auto: '🌓 Otomatis' }[lsGet(THEME_KEY, 'light')]);
+
+// ================================================================ LAYAR "SERVER TIDAK DITEMUKAN"
+window.addEventListener('effixia:noapi', () => {
+  if (document.getElementById('noapi')) return;
+  const el = document.createElement('div'); el.id = 'noapi'; el.className = 'noapi';
+  el.innerHTML = `<div class="noapi-card"><div style="font-size:42px">🛠️</div><h2>Server belum berjalan</h2>
+    <p>Halaman ini terbuka, tetapi <b>server Effixia (API)</b> tidak merespons di alamat <b>${esc(location.host)}</b>.</p>
+    <p class="muted small">Penyebab paling umum: aplikasi di-deploy ke platform <b>serverless</b> (Vercel, Netlify, GitHub Pages) yang hanya menyajikan file statis.
+    Effixia butuh server Node yang terus menyala + disk untuk database — deploy ke <b>Railway, Render, Fly.io</b>, atau VPS (lihat DEPLOY.md).</p>
+    <button class="btn btn-primary btn-block" onclick="location.reload()">Coba lagi</button></div>`;
+  document.body.appendChild(el);
+});

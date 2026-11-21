@@ -1,0 +1,19 @@
+# Deploy ke Render: Dashboard › New › Blueprint › pilih repo ini.
+# Disk permanen butuh paket berbayar (Starter). Paket gratis TIDAK menyimpan data.
+services:
+  - type: web
+    name: effixia-pos
+    runtime: docker
+    plan: starter
+    healthCheckPath: /healthz
+    disk:
+      name: effixia-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /data
+      - key: TRUST_PROXY
+        value: "1"
+      - key: SETUP_KEY
+        generateValue: true

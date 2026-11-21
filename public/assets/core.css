@@ -341,3 +341,7 @@ textarea.input { height: auto; }
 .tabbar .ti .ic, .tabbar .ic { width: 23px; height: 23px; }
 .tabbar .active .ti { transform: none; }
 .tabbar .active { color: var(--brand); }
+
+.noapi { position: fixed; inset: 0; z-index: 5000; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.noapi-card { max-width: 460px; background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 26px; text-align: center; box-shadow: var(--shadow); }
+.noapi-card p { color: var(--ink-2); line-height: 1.6; }

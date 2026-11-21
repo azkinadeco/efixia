@@ -1,0 +1,28 @@
+# Deploy ke Fly.io:  fly launch --no-deploy  →  fly volumes create effixia_data --size 1  →  fly deploy
+app = "effixia-pos"
+primary_region = "sin"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  DATA_DIR = "/data"
+  TRUST_PROXY = "1"
+
+[mounts]
+  source = "effixia_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  auto_stop_machines = "off"   # harus tetap menyala untuk notifikasi realtime
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "15s"
+    method = "GET"
+    path = "/healthz"

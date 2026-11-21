@@ -45,8 +45,9 @@
   <script src="/assets/icons.js"></script>
   <script>
   (async function () {
-    const status = await api.get('/api/setup/status');
-    if (!status.setup_done) return setup();
+    let status;
+    try { status = await api.get('/api/setup/status'); } catch (e) { if (!e.noApi) $('#root').innerHTML = `<div class="empty"><div class="ico">📡</div>${esc(e.message)}</div>`; return; }
+    if (!status.setup_done) return setup(status);
     const [s, info] = await Promise.all([api.get('/api/settings/public'), api.get('/api/info')]);
     applyTheme(s.theme_color);
     const apps = [
@@ -73,12 +74,13 @@
         <div class="qrs">${mob.map(([p, i, t]) => `<div class="qr"><img src="/api/qr?text=${encodeURIComponent(base + p)}" alt=""><b>${i} ${t}</b></div>`).join('')}</div></div>`;
   })();
 
-  function setup() {
+  function setup(status = {}) {
     let type = 'cafe';
     const types = [['cafe', '☕', 'Kafe', 'Kopi, minuman, pastry'], ['resto', '🍽️', 'Restoran', 'Dine-in, meja, service charge'], ['bakery', '🥐', 'Bakery', 'Takeaway, stok produk'], ['other', '🏪', 'Kedai / Lainnya', 'Food court, warung, kios']];
     $('#root').innerHTML = `<div class="setup">
       <div class="top" style="justify-content:center;text-align:center;flex-direction:column"><div class="lg">✦</div><div><h1>Selamat datang di Effixia POS</h1><div class="muted">Setup toko Anda dalam 1 menit</div></div></div>
       <div class="card card-pad col" style="gap:16px;padding:24px">
+        ${status.setup_code_required ? '<div class="field"><label>🔑 Kode setup <span class="muted">(lihat log server: Railway/Render › Logs › “KODE SETUP”)</span></label><input class="input" id="s-code" inputmode="numeric" placeholder="6 digit" autocomplete="one-time-code"></div>' : ''}
         <div class="field"><label>Nama usaha</label><input class="input" id="s-name" placeholder="mis. Kopi Senja" autofocus></div>
         <div class="field"><label>Jenis usaha</label><div class="types">${types.map(([k, e, n, d]) => `<button class="type ${k === type ? 'on' : ''}" data-t="${k}"><span class="e">${e}</span><b>${n}</b><span>${d}</span></button>`).join('')}</div></div>
         <div class="grid-2"><div class="field"><label>Nama pemilik</label><input class="input" id="s-owner" placeholder="Nama Anda"></div>
@@ -91,7 +93,7 @@
       const pin = $('#s-pin').value;
       if (!/^\d{4,6}$/.test(pin)) return toast('PIN harus 4–6 digit angka', 'warn');
       try {
-        const r = await api.post('/api/setup', { store_name: $('#s-name').value, business_type: type, owner_name: $('#s-owner').value, owner_pin: pin, demo: $('#s-demo').checked });
+        const r = await api.post('/api/setup', { store_name: $('#s-name').value, business_type: type, owner_name: $('#s-owner').value, owner_pin: pin, demo: $('#s-demo').checked, setup_code: $('#s-code')?.value });
         Auth.token = r.token; toast('Toko siap! 🎉', 'ok'); setTimeout(() => (location.href = '/admin/'), 600);
       } catch (e) { toast(e.message, 'bad'); }
     };

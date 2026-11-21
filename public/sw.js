@@ -1,5 +1,5 @@
 /* Effixia POS — service worker: offline cache + push notification */
-const VERSION = 'effixia-v1.4.0';
+const VERSION = 'effixia-v1.5.0';
 const SHELL = [
   '/', '/assets/core.css', '/assets/core.js', '/assets/pricing.js', '/assets/icons.js', '/favicon.svg', '/display/', '/antre/', '/kiosk/',
   '/pos/', '/pos/pos.js', '/pos/pos.css', '/order/', '/order/order.js', '/order/order.css',

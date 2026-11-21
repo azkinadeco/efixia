@@ -11,6 +11,8 @@ const crypto = require('crypto');
 const os = require('os');
 const { DatabaseSync } = require('node:sqlite');
 const https = require('https');
+const zlib = require('zlib');
+const APP_VERSION = require('./package.json').version;
 let QRCode = null;
 try { QRCode = require('qrcode'); } catch { /* opsional */ }
 let webpush = null;
@@ -21,7 +23,19 @@ const ROOT = __dirname;
 const PUBLIC_DIR = path.join(ROOT, 'public');
 const DATA_DIR = process.env.DATA_DIR || path.join(ROOT, 'data');
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+try { fs.mkdirSync(UPLOAD_DIR, { recursive: true }); fs.accessSync(DATA_DIR, fs.constants.W_OK); }
+catch (e) {
+  console.error(`\n  ✖ Folder data tidak bisa ditulis: ${DATA_DIR}\n    Effixia butuh disk permanen untuk database (SQLite).\n    Platform serverless seperti Vercel/Netlify TIDAK didukung — pakai Railway, Render, Fly.io, atau VPS.\n    Lihat DEPLOY.md. Detail: ${e.message}\n`);
+  process.exit(1);
+}
+// ---- deteksi berjalan di balik proxy (Railway / Render / Fly / Nginx)
+const BEHIND_PROXY = !!(process.env.TRUST_PROXY || process.env.RAILWAY_ENVIRONMENT || process.env.RENDER || process.env.FLY_APP_NAME || process.env.K_SERVICE);
+/** IP asli pengunjung. Di balik proxy pakai X-Forwarded-For, selain itu alamat socket (header tidak dipercaya). */
+function clientIp(req) {
+  if (BEHIND_PROXY) { const f = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim(); if (f) return f; }
+  return req.socket.remoteAddress || '';
+}
+const reqProto = (req) => (BEHIND_PROXY && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim()) || (req.socket.encrypted ? 'https' : 'http');
 
 // ============================================================ DATABASE
 // restore backup yang dijadwalkan dari Back Office (diterapkan sebelum database dibuka)
@@ -49,7 +63,7 @@ CREATE TABLE IF NOT EXISTS dining_tables (
   token TEXT UNIQUE, active INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS staff (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, pin_hash TEXT NOT NULL, active INTEGER DEFAULT 1);
-CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, staff_id INTEGER, created_at TEXT);
+CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, staff_id INTEGER, created_at TEXT, last_seen TEXT);
 CREATE TABLE IF NOT EXISTS customers (
   id INTEGER PRIMARY KEY, name TEXT, phone TEXT UNIQUE, points INTEGER DEFAULT 0, visits INTEGER DEFAULT 0,
   total_spent INTEGER DEFAULT 0, last_visit TEXT, created_at TEXT);
@@ -89,7 +103,7 @@ addCol('orders', 'promo_discount', 'INTEGER DEFAULT 0'); addCol('orders', 'promo
 addCol('orders', 'points_redeemed', 'INTEGER DEFAULT 0'); addCol('orders', 'points_discount', 'INTEGER DEFAULT 0'); addCol('orders', 'points_earned', 'INTEGER DEFAULT 0');
 addCol('order_items', 'category_id', 'INTEGER');
 addCol('order_items', 'disc_pct', 'INTEGER DEFAULT 0'); addCol('order_items', 'orig_price', 'INTEGER'); addCol('order_items', 'custom', 'INTEGER DEFAULT 0');
-addCol('orders', 'channel', "TEXT DEFAULT ''"); addCol('customers', 'balance', 'INTEGER DEFAULT 0');
+addCol('orders', 'channel', "TEXT DEFAULT ''"); addCol('customers', 'balance', 'INTEGER DEFAULT 0'); addCol('sessions', 'last_seen', 'TEXT');
 addCol('products', 'name_en', "TEXT DEFAULT ''"); addCol('products', 'description_en', "TEXT DEFAULT ''");
 addCol('categories', 'name_en', "TEXT DEFAULT ''"); addCol('categories', 'days', "TEXT DEFAULT '[]'");
 addCol('categories', 'start_time', "TEXT DEFAULT ''"); addCol('categories', 'end_time', "TEXT DEFAULT ''");
@@ -190,9 +204,9 @@ function publicSettings() {
 function baseUrl(req) {
   const s = S();
   if (s.public_url) return s.public_url.replace(/\/+$/, '');
-  const host = req.headers.host || `localhost:${PORT}`;
-  if (/^(localhost|127\.)/.test(host)) { const ip = lanIPs()[0]; if (ip) return `http://${ip}:${PORT}`; }
-  return `http://${host}`;
+  const host = (BEHIND_PROXY && String(req.headers['x-forwarded-host'] || '').split(',')[0].trim()) || req.headers.host || `localhost:${PORT}`;
+  if (!BEHIND_PROXY && /^(localhost|127\.)/.test(host)) { const ip = lanIPs()[0]; if (ip) return `http://${ip}:${PORT}`; }
+  return `${reqProto(req)}://${host}`;
 }
 
 // ============================================================ REALTIME (SSE)
@@ -655,14 +669,19 @@ function authStaff(req) {
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
   if (!token) return null;
-  const s = one('SELECT s.* FROM sessions x JOIN staff s ON s.id = x.staff_id WHERE x.token = ? AND s.active = 1', token);
-  return s ? { id: s.id, name: s.name, role: s.role, token } : null;
+  const s = one('SELECT s.*, x.last_seen, x.created_at AS sess_created FROM sessions x JOIN staff s ON s.id = x.staff_id WHERE x.token = ? AND s.active = 1', token);
+  if (!s) return null;
+  const seen = s.last_seen || s.sess_created || '';
+  if (seen && Date.now() - new Date(seen.replace(' ', 'T')).getTime() > SESSION_DAYS * 864e5) { run('DELETE FROM sessions WHERE token = ?', token); return null; }
+  if (!s.last_seen || Date.now() - new Date(s.last_seen.replace(' ', 'T')).getTime() > 600000) run('UPDATE sessions SET last_seen = ? WHERE token = ?', nowStr(), token);
+  return { id: s.id, name: s.name, role: s.role, token };
 }
 function createSession(staffId) {
   const token = randToken();
   run('INSERT INTO sessions (token, staff_id, created_at) VALUES (?,?,?)', token, staffId, nowStr());
   return token;
 }
+const SESSION_DAYS = Math.max(1, Number(process.env.SESSION_DAYS) || 30);
 const ROLE_LABEL = { owner: 'Pemilik', admin: 'Manajer', cashier: 'Kasir', kitchen: 'Dapur', waiter: 'Pelayan' };
 
 // ============================================================ ROUTER
@@ -676,9 +695,19 @@ const MGR = ['owner', 'admin'];
 const STAFF = 'staff';
 
 // ---------- setup & auth
-route('GET', '/api/setup/status', null, () => ({ setup_done: S().setup_done === '1', business_types: Object.keys(DEMO) }));
-route('POST', '/api/setup', null, ({ body }) => {
+// Server yang bisa diakses publik (di balik proxy / SETUP_KEY diisi) wajib kode setup,
+// supaya orang asing yang membuka URL lebih dulu tidak bisa mengambil alih toko.
+const SETUP_CODE = process.env.SETUP_KEY || (BEHIND_PROXY ? String(100000 + crypto.randomInt(900000)) : '');
+const setupNeedsCode = (req) => !!SETUP_CODE && (BEHIND_PROXY || !!process.env.SETUP_KEY || !!req.headers['x-forwarded-for']);
+route('GET', '/api/setup/status', null, ({ req }) => ({ setup_done: S().setup_done === '1', business_types: Object.keys(DEMO), setup_code_required: S().setup_done !== '1' && setupNeedsCode(req) }));
+route('POST', '/api/setup', null, ({ body, req }) => {
   if (S().setup_done === '1') throw err(400, 'Toko sudah di-setup');
+  if (setupNeedsCode(req) && str(body.setup_code, 64) !== SETUP_CODE) {
+    const f = loginFails.get('setup:' + clientIp(req)) || { n: 0, t: Date.now() };
+    f.n++; loginFails.set('setup:' + clientIp(req), f);
+    if (f.n > 10) throw err(429, 'Terlalu banyak percobaan');
+    throw err(403, 'Kode setup salah. Lihat log server (Railway/Render › Logs) untuk kode setup.', 'setup_code');
+  }
   const pin = str(body.owner_pin, 6);
   if (!/^\d{4,6}$/.test(pin)) throw err(400, 'PIN harus 4–6 digit angka');
   const type = ['cafe', 'resto', 'bakery', 'other'].includes(body.business_type) ? body.business_type : 'cafe';
@@ -699,7 +728,7 @@ route('POST', '/api/setup', null, ({ body }) => {
   return { token };
 });
 route('POST', '/api/auth/login', null, ({ body, req }) => {
-  const ip = req.socket.remoteAddress;
+  const ip = clientIp(req);
   const f = loginFails.get(ip) || { n: 0, t: Date.now() };
   if (Date.now() - f.t > 5 * 60000) { f.n = 0; f.t = Date.now(); }
   if (f.n >= 10) throw err(429, 'Terlalu banyak percobaan. Coba lagi 5 menit lagi.');
@@ -896,7 +925,7 @@ route('POST', '/api/public/orders', null, ({ body, req }) => {
   if (s.self_order_enabled !== '1') throw err(403, 'Self-order sedang ditutup. Silakan pesan di kasir.');
   const kiosk = !!(body.kiosk_key && s.kiosk_key && str(body.kiosk_key, 40) === s.kiosk_key);
   if (body.kiosk_key && !kiosk) throw err(403, 'Kode kiosk tidak valid. Minta link kiosk baru di Back Office.');
-  const ip = req.socket.remoteAddress; const now = Date.now();
+  const ip = clientIp(req); const now = Date.now();
   const hits = (publicRate.get(ip) || []).filter((t) => now - t < 60000);
   if (!kiosk && hits.length >= 6) throw err(429, 'Terlalu banyak pesanan. Tunggu sebentar.');
   hits.push(now); publicRate.set(ip, hits);
@@ -1140,19 +1169,22 @@ route('GET', '/api/qr', null, async ({ query, res }) => {
   return undefined;
 });
 route('GET', '/api/info', null, ({ req }) => ({ base: baseUrl(req), lan: lanIPs().map((ip) => `http://${ip}:${PORT}`),
-  https: hasCert() ? lanIPs().map((ip) => `https://${ip}:${HTTPS_PORT}`) : [], secure: !!req.socket.encrypted, push: !!webpush, version: '1.1.0' }));
+  https: hasCert() ? lanIPs().map((ip) => `https://${ip}:${HTTPS_PORT}`) : [], secure: reqProto(req) === 'https', push: !!webpush, version: APP_VERSION, cloud: BEHIND_PROXY }));
+route('GET', '/api/health', null, () => ({ ok: true, version: APP_VERSION, uptime: Math.round(process.uptime()), setup_done: S().setup_done === '1' }));
 
 // ============================================================ MODUL FITUR (inventori, promo, waitlist, printer, kas, audit, backup)
 require('./lib/features')({ db, q, one, all, run, tx, route, err, int, str, S, setSettings, broadcast, nowStr, localDate, randCode, randToken,
-  hydrate, getOrder, audit, requireApproval, isMgrRole, currentShift, hashPin, pushToRoles, publicSettings, parseJSON, hooks, MGR, STAFF, DATA_DIR, baseUrl });
+  hydrate, getOrder, audit, requireApproval, isMgrRole, currentShift, hashPin, pushToRoles, publicSettings, parseJSON, hooks, MGR, STAFF, DATA_DIR, baseUrl, clientIp });
 require('./lib/features2')({ db, one, all, run, tx, route, err, int, str, S, setSettings, broadcast, nowStr, localDate, randCode, randToken,
-  hydrate, getOrder, audit, requireApproval, isMgrRole, currentShift, hashPin, pushToRoles, parseJSON, emitOrder, recalcWithInput, MGR, STAFF });
+  hydrate, getOrder, audit, requireApproval, isMgrRole, currentShift, hashPin, pushToRoles, parseJSON, emitOrder, recalcWithInput, MGR, STAFF, clientIp });
 
 // ============================================================ HTTP SERVER
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
   '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.mp3': 'audio/mpeg' };
 
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg', '.webmanifest']);
+const staticCache = new Map();
 function serveStatic(req, res, urlPath) {
   if (urlPath === '/favicon.ico') urlPath = '/favicon.svg';
   let base = PUBLIC_DIR; let rel = urlPath;
@@ -1161,13 +1193,25 @@ function serveStatic(req, res, urlPath) {
   if (!file.startsWith(base)) { res.writeHead(403); return res.end(); }
   try { if (fs.statSync(file).isDirectory()) file = path.join(file, 'index.html'); }
   catch { if (!path.extname(file)) file += '.html'; }
-  fs.readFile(file, (e, buf) => {
-    if (e) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('404 — Halaman tidak ditemukan'); }
-    const ext = path.extname(file).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' ? 'no-cache' : (base === UPLOAD_DIR ? 'public, max-age=604800' : 'no-cache') });
-    res.end(buf);
-  });
+  let st;
+  try { st = fs.statSync(file); } catch { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('404 — Halaman tidak ditemukan'); }
+  const ext = path.extname(file).toLowerCase();
+  const etag = `W/"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+  const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', ETag: etag,
+    'Cache-Control': base === UPLOAD_DIR || urlPath.startsWith('/icons/') ? 'public, max-age=604800' : 'no-cache' };
+  if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
+  const gz = COMPRESSIBLE.has(ext) && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  const key = file + etag + (gz ? ':gz' : '');
+  let buf = staticCache.get(key);
+  if (!buf) {
+    try { buf = fs.readFileSync(file); } catch { res.writeHead(404); return res.end(); }
+    if (gz) buf = zlib.gzipSync(buf, { level: 6 });
+    if (buf.length < 2e6) { staticCache.set(key, buf); if (staticCache.size > 300) staticCache.delete(staticCache.keys().next().value); }
+  }
+  if (gz) { headers['Content-Encoding'] = 'gzip'; headers.Vary = 'Accept-Encoding'; }
+  headers['Content-Length'] = buf.length;
+  res.writeHead(200, headers);
+  res.end(req.method === 'HEAD' ? undefined : buf);
 }
 
 // ---------- manifest PWA dinamis (nama toko ikut pengaturan)
@@ -1210,6 +1254,7 @@ const handler = async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="effixia-ca.crt"' });
     return res.end(fs.readFileSync(f));
   }
+  if (p === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
   if (p === '/api/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write('retry: 2000\n\n');
@@ -1222,7 +1267,13 @@ const handler = async (req, res) => {
     if (p.endsWith('.db') || p.includes('..')) { res.writeHead(403); return res.end(); }
     return serveStatic(req, res, p);
   }
-  const send = (status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  const send = (status, obj) => {
+    let body = Buffer.from(JSON.stringify(obj));
+    const h = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+    if (body.length > 2048 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) { body = zlib.gzipSync(body, { level: 5 }); h['Content-Encoding'] = 'gzip'; h.Vary = 'Accept-Encoding'; }
+    h['Content-Length'] = body.length;
+    res.writeHead(status, h); res.end(body);
+  };
   try {
     const r = routes.find((x) => x.method === req.method && x.re.test(p));
     if (!r) throw err(404, 'Endpoint tidak ditemukan');
@@ -1263,7 +1314,24 @@ server.listen(PORT, '0.0.0.0', () => {
   for (const ip of lan) console.log(`  ➜ Jaringan: http://${ip}:${PORT}  (pakai ini di tablet/HP dalam WiFi yang sama)`);
   if (httpsServer) for (const ip of lan) console.log(`  🔒 HTTPS  : https://${ip}:${HTTPS_PORT}  (untuk install app + notifikasi + offline)`);
   else console.log('  💡 Jalankan "npm run cert" untuk mengaktifkan HTTPS (install app iPhone, notifikasi, offline)');
+  const pub = process.env.RAILWAY_PUBLIC_DOMAIN ? 'https://' + process.env.RAILWAY_PUBLIC_DOMAIN : process.env.RENDER_EXTERNAL_URL || (process.env.FLY_APP_NAME ? `https://${process.env.FLY_APP_NAME}.fly.dev` : '');
+  if (pub) console.log(`  🌐 Publik  : ${pub}`);
+  if (S().setup_done !== '1' && SETUP_CODE) console.log(`  🔑 KODE SETUP: ${SETUP_CODE}   (masukkan saat setup toko pertama kali)`);
+  console.log(`  💾 Data    : ${DATA_DIR}`);
   console.log('');
 });
+
+// ---- berhenti dengan aman (deploy ulang / restart): tutup koneksi & simpan database
+let shuttingDown = false;
+function shutdown(sig) {
+  if (shuttingDown) return; shuttingDown = true;
+  console.log(`\n  ⏻ ${sig}: menutup server…`);
+  for (const r of sseClients) { try { r.end(); } catch { } }
+  server.close(); httpsServer?.close();
+  try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); db.close(); } catch (e) { console.error(e.message); }
+  setTimeout(() => process.exit(0), 300).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
 
 module.exports = { server, httpsServer, db };
