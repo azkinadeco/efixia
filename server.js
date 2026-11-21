@@ -88,6 +88,18 @@ const addCol = (t, c, def) => { if (!db.prepare(`PRAGMA table_info(${t})`).all()
 addCol('orders', 'promo_discount', 'INTEGER DEFAULT 0'); addCol('orders', 'promo_name', "TEXT DEFAULT ''");
 addCol('orders', 'points_redeemed', 'INTEGER DEFAULT 0'); addCol('orders', 'points_discount', 'INTEGER DEFAULT 0'); addCol('orders', 'points_earned', 'INTEGER DEFAULT 0');
 addCol('order_items', 'category_id', 'INTEGER');
+addCol('order_items', 'disc_pct', 'INTEGER DEFAULT 0'); addCol('order_items', 'orig_price', 'INTEGER'); addCol('order_items', 'custom', 'INTEGER DEFAULT 0');
+addCol('orders', 'channel', "TEXT DEFAULT ''"); addCol('customers', 'balance', 'INTEGER DEFAULT 0');
+addCol('products', 'name_en', "TEXT DEFAULT ''"); addCol('products', 'description_en', "TEXT DEFAULT ''");
+addCol('categories', 'name_en', "TEXT DEFAULT ''"); addCol('categories', 'days', "TEXT DEFAULT '[]'");
+addCol('categories', 'start_time', "TEXT DEFAULT ''"); addCol('categories', 'end_time', "TEXT DEFAULT ''");
+db.exec(`
+CREATE TABLE IF NOT EXISTS balance_moves (id INTEGER PRIMARY KEY, customer_id INTEGER, type TEXT, amount INTEGER, method TEXT DEFAULT '',
+  order_id INTEGER, note TEXT DEFAULT '', staff_id INTEGER, created_at TEXT);
+CREATE TABLE IF NOT EXISTS attendance (id INTEGER PRIMARY KEY, staff_id INTEGER, clock_in TEXT, clock_out TEXT, note TEXT DEFAULT '');
+CREATE TABLE IF NOT EXISTS reviews (id INTEGER PRIMARY KEY, order_id INTEGER UNIQUE, rating INTEGER, comment TEXT DEFAULT '', tags TEXT DEFAULT '[]',
+  customer_name TEXT DEFAULT '', created_at TEXT);
+`);
 db.exec(`
 CREATE TABLE IF NOT EXISTS ingredients (id INTEGER PRIMARY KEY, name TEXT NOT NULL, unit TEXT DEFAULT 'gr', stock REAL DEFAULT 0,
   min_stock REAL DEFAULT 0, cost_per_unit REAL DEFAULT 0, active INTEGER DEFAULT 1);
@@ -153,10 +165,11 @@ const DEFAULT_SETTINGS = {
   paper_width: '58', rounding: '0', theme_color: '#5b4cf0', points_value: '100', tier_silver: '500000', tier_gold: '2000000',
   approval_required: '1', approval_discount_pct: '20', inventory_autosoldout: '1', qris_image: '', printers: '[]',
   waitlist_enabled: '1', reservation_enabled: '1', backup_keep: '14',
+  channel_markup: '{"gofood":20,"grabfood":20,"shopeefood":20}', kiosk_key: '', daily_report_time: '22:00', lang_en: '1', review_enabled: '1',
 };
 const PUBLIC_SETTING_KEYS = ['store_name', 'business_type', 'logo_emoji', 'address', 'phone', 'tax_percent',
   'service_percent', 'tax_label', 'queue_prefix', 'tables_enabled', 'self_order_enabled', 'self_order_mode', 'theme_color',
-  'receipt_footer', 'paper_width', 'rounding', 'points_value', 'tier_silver', 'tier_gold', 'qris_image', 'waitlist_enabled', 'reservation_enabled', 'approval_discount_pct'];
+  'receipt_footer', 'paper_width', 'rounding', 'points_value', 'tier_silver', 'tier_gold', 'qris_image', 'waitlist_enabled', 'reservation_enabled', 'approval_discount_pct', 'lang_en', 'review_enabled', 'channel_markup'];
 function S() {
   const s = { ...DEFAULT_SETTINGS };
   for (const r of all('SELECT key, value FROM settings')) s[r.key] = r.value;
@@ -219,11 +232,24 @@ const Pricing = require('./public/assets/pricing.js');
 const hooks = { onKitchenTicket: () => { }, onPaid: () => { } };
 function parseJSON(s, d) { try { return JSON.parse(s); } catch { return d; } }
 
-function priceItems(items) {
+const CHANNELS = ['gofood', 'grabfood', 'shopeefood'];
+function priceItems(items, { channel = '' } = {}) {
   if (!Array.isArray(items)) throw err(400, 'Format item tidak valid');
   if (items.length > 100) throw err(400, 'Terlalu banyak item');
+  const markup = channel ? Math.max(0, Number(parseJSON(S().channel_markup, {})[channel] || 0)) : 0;
   const out = [];
   for (const it of items) {
+    const disc = Math.max(0, Math.min(100, int(it.disc_pct)));
+    if (it.custom) {
+      // item custom / harga bebas (mis. menu musiman, biaya tambahan)
+      const name = str(it.name, 60); if (!name) throw err(400, 'Nama item custom wajib diisi');
+      const base = Math.max(0, Math.min(100000000, int(it.price)));
+      const qty = Math.max(1, Math.min(999, int(it.qty, 1)));
+      const unit = Math.round((base * (100 - disc)) / 100);
+      out.push({ id: it.id ? int(it.id) : null, product_id: null, name, unit_price: unit, orig_price: base, disc_pct: disc, custom: 1, cost: 0, qty, options: [],
+        note: str(it.note, 200), subtotal: unit * qty, station: ['kitchen', 'bar', 'none'].includes(it.station) ? it.station : 'kitchen', category_id: null });
+      continue;
+    }
     const p = one('SELECT * FROM products WHERE id = ? AND active = 1', int(it.product_id));
     if (!p) throw err(400, 'Ada produk yang sudah tidak tersedia');
     const qty = Math.max(1, Math.min(999, int(it.qty, 1)));
@@ -238,8 +264,10 @@ function priceItems(items) {
         extra += int(c.price); chosen.push({ group: g.name, choice: c.name, price: int(c.price) });
       }
     }
-    const unit = p.price + extra;
-    out.push({ id: it.id ? int(it.id) : null, product_id: p.id, name: p.name, unit_price: unit, cost: p.cost || 0,
+    let base = p.price + extra;
+    if (markup) base = Math.round((base * (1 + markup / 100)) / 100) * 100; // harga ojol dibulatkan ke Rp100
+    const unit = Math.round((base * (100 - disc)) / 100);
+    out.push({ id: it.id ? int(it.id) : null, product_id: p.id, name: p.name, unit_price: unit, orig_price: base, disc_pct: disc, custom: 0, cost: p.cost || 0,
       qty, options: chosen, note: str(it.note, 200), subtotal: unit * qty, station: p.station || 'kitchen', category_id: p.category_id });
   }
   return out;
@@ -295,8 +323,19 @@ function audit(action, { staff, approver, order_id, amount = 0, detail = '' } = 
 }
 
 function upsertOrder(orderId, input, ctx) {
-  const priced = priceItems(input.items || []);
+  const channel = CHANNELS.includes(input.channel) ? input.channel : '';
+  const priced = priceItems(input.items || [], { channel });
   if (!priced.length) throw err(400, 'Keranjang masih kosong');
+  // diskon per item: butuh persetujuan bila melebihi batas & berubah
+  const prevItems = orderId ? new Map(all('SELECT id, disc_pct FROM order_items WHERE order_id = ?', orderId).map((r) => [r.id, r.disc_pct])) : new Map();
+  const changedDisc = priced.filter((it) => it.disc_pct > 0 && (!it.id || prevItems.get(it.id) !== it.disc_pct));
+  if (changedDisc.length) {
+    const lim = int(S().approval_discount_pct, 20);
+    const ap = changedDisc.some((it) => it.disc_pct > lim) ? requireApproval(ctx, `diskon item ${Math.max(...changedDisc.map((x) => x.disc_pct))}%`) : ctx.staff;
+    ctx._auditItemDisc = { staff: ctx.staff, approver: ap, amount: changedDisc.reduce((a, x) => a + (x.orig_price - x.unit_price) * x.qty, 0),
+      detail: changedDisc.map((x) => `${x.name} -${x.disc_pct}%`).join(', ') };
+  }
+  const newCustom = priced.filter((it) => it.custom && !it.id);
   const t = computeTotals(priced, input);
   const type = ['dine_in', 'take_away', 'delivery'].includes(input.type) ? input.type : 'dine_in';
   const tableId = input.table_id ? int(input.table_id) : null;
@@ -311,20 +350,20 @@ function upsertOrder(orderId, input, ctx) {
   return tx(() => {
     if (!orderId) {
       const r = run(`INSERT INTO orders (code, biz_date, source, type, table_id, customer_name, customer_phone, note,
-        status, subtotal, discount, discount_type, discount_value, voucher_code, service, tax, total, staff_id, created_at, updated_at, client_ref)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        status, subtotal, discount, discount_type, discount_value, voucher_code, service, tax, total, staff_id, created_at, updated_at, client_ref, channel)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         randCode(), localDate(), ctx.source || 'pos', type, tableId, str(input.customer_name, 60), str(input.customer_phone, 20),
         str(input.note, 300), ctx.status || 'open', t.subtotal, t.discount, t.discount_type, t.discount_value, t.voucher_code,
-        t.service, t.tax, t.total, ctx.staff?.id || null, ts, ts, ctx.client_ref || null);
+        t.service, t.tax, t.total, ctx.staff?.id || null, ts, ts, ctx.client_ref || null, channel);
       orderId = Number(r.lastInsertRowid);
     } else {
       const o = one('SELECT * FROM orders WHERE id = ?', orderId);
       if (!o) throw err(404, 'Pesanan tidak ditemukan');
       if (o.payment_status !== 'unpaid' || o.status === 'cancelled' || o.status === 'completed') throw err(400, 'Pesanan sudah ditutup, tidak bisa diubah');
       run(`UPDATE orders SET type=?, table_id=?, customer_name=?, customer_phone=?, note=?, subtotal=?, discount=?,
-        discount_type=?, discount_value=?, voucher_code=?, service=?, tax=?, total=?, updated_at=? WHERE id=?`,
+        discount_type=?, discount_value=?, voucher_code=?, service=?, tax=?, total=?, updated_at=?, channel=? WHERE id=?`,
         type, tableId, str(input.customer_name, 60), str(input.customer_phone, 20), str(input.note, 300), t.subtotal,
-        t.discount, t.discount_type, t.discount_value, t.voucher_code, t.service, t.tax, t.total, ts, orderId);
+        t.discount, t.discount_type, t.discount_value, t.voucher_code, t.service, t.tax, t.total, ts, channel, orderId);
       const existing = all('SELECT * FROM order_items WHERE order_id = ?', orderId);
       const keep = new Set(priced.filter((p) => p.id).map((p) => p.id));
       const voided = existing.filter((ex) => !keep.has(ex.id) && ex.sent);
@@ -344,17 +383,25 @@ function upsertOrder(orderId, input, ctx) {
       const ex = it.id && existingMap.get(it.id);
       if (ex) {
         // item yang sudah dikirim ke dapur: qty & opsi dikunci, hanya catatan boleh berubah
-        if (ex.sent) run('UPDATE order_items SET note = ? WHERE id = ?', it.note, ex.id);
-        else run('UPDATE order_items SET qty=?, unit_price=?, options=?, note=?, subtotal=? WHERE id=?',
-          it.qty, it.unit_price, JSON.stringify(it.options), it.note, it.subtotal, ex.id);
+        if (ex.sent) {
+          run('UPDATE order_items SET note = ? WHERE id = ?', it.note, ex.id);
+          // diskon item boleh diubah walau sudah ke dapur (qty & opsi tetap terkunci)
+          if ((ex.disc_pct || 0) !== it.disc_pct) {
+            const base = ex.orig_price ?? ex.unit_price; const unit = Math.round((base * (100 - it.disc_pct)) / 100);
+            run('UPDATE order_items SET disc_pct = ?, orig_price = ?, unit_price = ?, subtotal = ? WHERE id = ?', it.disc_pct, base, unit, unit * ex.qty, ex.id);
+          }
+        } else run('UPDATE order_items SET qty=?, unit_price=?, options=?, note=?, subtotal=?, disc_pct=?, orig_price=? WHERE id=?',
+          it.qty, it.unit_price, JSON.stringify(it.options), it.note, it.subtotal, it.disc_pct, it.orig_price, ex.id);
       } else {
-        run(`INSERT INTO order_items (order_id, product_id, name, unit_price, cost, qty, options, note, subtotal, station, category_id)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?)`, orderId, it.product_id, it.name, it.unit_price, it.cost, it.qty,
-          JSON.stringify(it.options), it.note, it.subtotal, it.station, it.category_id ?? null);
+        run(`INSERT INTO order_items (order_id, product_id, name, unit_price, cost, qty, options, note, subtotal, station, category_id, disc_pct, orig_price, custom)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, orderId, it.product_id, it.name, it.unit_price, it.cost, it.qty,
+          JSON.stringify(it.options), it.note, it.subtotal, it.station, it.category_id ?? null, it.disc_pct, it.orig_price, it.custom);
       }
     }
     recalcWithInput(orderId, input);
     if (ctx._auditDiscount) audit('discount', { ...ctx._auditDiscount, order_id: orderId });
+    if (ctx._auditItemDisc) audit('item_discount', { ...ctx._auditItemDisc, order_id: orderId });
+    for (const c of newCustom) audit('custom_item', { staff: ctx.staff, order_id: orderId, amount: c.subtotal, detail: `${c.qty}× ${c.name} @Rp${c.orig_price.toLocaleString('id-ID')}` });
     return orderId;
   });
 }
@@ -423,6 +470,15 @@ function payOrder(orderId, payments, staff) {
     const nonCash = list.filter((p) => p.method !== 'Tunai').reduce((a, b) => a + b.amount, 0);
     if (nonCash > o.total) throw err(400, 'Pembayaran non-tunai melebihi total tagihan');
     const change = paid - o.total;
+    const saldo = list.filter((p) => p.method === 'Saldo').reduce((a, b) => a + b.amount, 0);
+    if (saldo) {
+      const ph = (o.customer_phone || '').replace(/\D/g, '');
+      const cu = ph ? one('SELECT * FROM customers WHERE phone = ?', ph) : null;
+      if (!cu) throw err(400, 'Bayar pakai saldo butuh pelanggan terdaftar (isi no. HP)');
+      if (cu.balance < saldo) throw err(400, `Saldo tidak cukup (sisa Rp${cu.balance.toLocaleString('id-ID')})`);
+      run('UPDATE customers SET balance = balance - ? WHERE id = ?', saldo, cu.id);
+      run('INSERT INTO balance_moves (customer_id, type, amount, method, order_id, staff_id, created_at) VALUES (?,?,?,?,?,?,?)', cu.id, 'pay', -saldo, 'Saldo', orderId, staff?.id || null, nowStr());
+    }
     const shift = currentShift();
     const ts = nowStr();
     run(`UPDATE orders SET payment_status='paid', paid_amount=?, change_amount=?, payments=?, payment_method=?, paid_at=?,
@@ -464,6 +520,12 @@ function refundOrder(orderId, reason) {
     // kembalikan poin: yang didapat ditarik, yang ditukar dikembalikan
     const ph = (o.customer_phone || '').replace(/\D/g, '');
     if (ph) run('UPDATE customers SET points = MAX(0, points - ? + ?), total_spent = MAX(0, total_spent - ?) WHERE phone = ?', o.points_earned || 0, o.points_redeemed || 0, o.total, ph);
+    const saldo = parseJSON(o.payments, []).filter((p) => p.method === 'Saldo').reduce((a, b) => a + b.amount, 0);
+    const cu = saldo && ph ? one('SELECT id FROM customers WHERE phone = ?', ph) : null;
+    if (cu) {
+      run('UPDATE customers SET balance = balance + ? WHERE id = ?', saldo, cu.id);
+      run('INSERT INTO balance_moves (customer_id, type, amount, method, order_id, note, created_at) VALUES (?,?,?,?,?,?,?)', cu.id, 'refund', saldo, 'Saldo', orderId, 'Refund pesanan', nowStr());
+    }
     run(`UPDATE orders SET payment_status='refunded', status='cancelled', cancel_reason=?, closed_at=?, updated_at=? WHERE id=?`,
       'REFUND: ' + str(reason, 200), nowStr(), nowStr(), orderId);
   });
@@ -653,9 +715,15 @@ route('POST', '/api/auth/logout', STAFF, ({ staff }) => { run('DELETE FROM sessi
 function catalog(onlyAvailable) {
   const lowIng = new Set(S().inventory_autosoldout === '1' ? all(`SELECT DISTINCT r.product_id FROM recipes r JOIN ingredients i ON i.id = r.ingredient_id
     WHERE i.active = 1 AND i.stock < r.qty`).map((r) => r.product_id) : []);
-  const cats = all('SELECT * FROM categories ORDER BY sort, id');
+  const cats = all('SELECT * FROM categories ORDER BY sort, id').map((c) => {
+    const days = parseJSON(c.days, []);
+    const scheduled = days.length > 0 || (c.start_time && c.end_time);
+    return { ...c, days, scheduled: !!scheduled, open_now: !scheduled || Pricing.isActive({ active: 1, days, start_time: c.start_time, end_time: c.end_time }) };
+  });
+  const closedCats = new Set(cats.filter((c) => !c.open_now).map((c) => c.id));
   const prods = all(`SELECT * FROM products WHERE active = 1 ${onlyAvailable ? 'AND available = 1' : ''} ORDER BY sort, id`)
-    .map((p) => ({ ...p, options: parseJSON(p.options, []), sold_out: !p.available || (p.track_stock && p.stock <= 0) || lowIng.has(p.id), low_ingredient: lowIng.has(p.id) }));
+    .map((p) => ({ ...p, options: parseJSON(p.options, []), off_schedule: closedCats.has(p.category_id),
+      sold_out: !p.available || (p.track_stock && p.stock <= 0) || lowIng.has(p.id) || closedCats.has(p.category_id), low_ingredient: lowIng.has(p.id) }));
   const promos = activePromos().map((p) => ({ ...p, days: parseJSON(p.days, []), product_ids: parseJSON(p.product_ids, []), category_ids: parseJSON(p.category_ids, []) }));
   return { categories: cats, products: prods, promos };
 }
@@ -736,11 +804,11 @@ route('POST', '/api/orders/:id/cancel', STAFF, ({ params, body, staff }) => {
   const id = int(params.id);
   const o0 = one('SELECT * FROM orders WHERE id = ?', id);
   const sentAny = o0 && one('SELECT COUNT(*) n FROM order_items WHERE order_id = ? AND sent = 1', id).n > 0;
-  const ap = sentAny && o0.source !== 'self' ? requireApproval({ staff, approval_pin: body.approval_pin }, 'batalkan pesanan yang sudah masuk dapur') : staff;
+  const ap = sentAny && !['self', 'kiosk'].includes(o0.source) ? requireApproval({ staff, approval_pin: body.approval_pin }, 'batalkan pesanan yang sudah masuk dapur') : staff;
   cancelOrder(id, body.reason); emitOrder(id);
   audit('cancel', { staff, approver: ap, order_id: id, amount: o0?.total, detail: str(body.reason, 200) });
   const full = getOrder(id);
-  if (full.source === 'self') pushToOrder(full.code, { title: '😔 Pesanan dibatalkan', body: full.cancel_reason || 'Silakan hubungi kasir', url: `/order/?o=${full.code}`, tag: 'o-' + full.code });
+  if (['self', 'kiosk'].includes(full.source)) pushToOrder(full.code, { title: '😔 Pesanan dibatalkan', body: full.cancel_reason || 'Silakan hubungi kasir', url: `/order/?o=${full.code}`, tag: 'o-' + full.code });
   return full;
 });
 route('POST', '/api/orders/:id/refund', STAFF, ({ params, body, staff }) => {
@@ -826,9 +894,11 @@ const publicRate = new Map();
 route('POST', '/api/public/orders', null, ({ body, req }) => {
   const s = S();
   if (s.self_order_enabled !== '1') throw err(403, 'Self-order sedang ditutup. Silakan pesan di kasir.');
+  const kiosk = !!(body.kiosk_key && s.kiosk_key && str(body.kiosk_key, 40) === s.kiosk_key);
+  if (body.kiosk_key && !kiosk) throw err(403, 'Kode kiosk tidak valid. Minta link kiosk baru di Back Office.');
   const ip = req.socket.remoteAddress; const now = Date.now();
   const hits = (publicRate.get(ip) || []).filter((t) => now - t < 60000);
-  if (hits.length >= 6) throw err(429, 'Terlalu banyak pesanan. Tunggu sebentar.');
+  if (!kiosk && hits.length >= 6) throw err(429, 'Terlalu banyak pesanan. Tunggu sebentar.');
   hits.push(now); publicRate.set(ip, hits);
   if (!str(body.customer_name)) throw err(400, 'Nama wajib diisi');
   let table = null;
@@ -837,12 +907,14 @@ route('POST', '/api/public/orders', null, ({ body, req }) => {
     if (!table) throw err(400, 'QR meja tidak valid');
   }
   const items = (body.items || []).map((i) => ({ product_id: i.product_id, qty: i.qty, options: i.options, note: i.note }));
+  const cat = new Map(catalog(true).products.map((p) => [p.id, p]));
   for (const it of items) {
-    const p = one('SELECT * FROM products WHERE id = ?', int(it.product_id));
-    if (!p || !p.available || (p.track_stock && p.stock < int(it.qty, 1))) throw err(400, `${p?.name || 'Produk'} sedang habis`);
+    const p = cat.get(int(it.product_id));
+    if (!p || p.sold_out || (p.track_stock && p.stock < int(it.qty, 1))) throw err(400, `${p?.name || 'Produk'} sedang ${p?.off_schedule ? 'di luar jam tersedia' : 'habis'}`);
   }
-  const id = upsertOrder(null, { items, type: table ? 'dine_in' : 'take_away', table_id: table?.id, customer_name: body.customer_name,
-    customer_phone: body.customer_phone, note: body.note }, { source: 'self', status: 'pending' });
+  const otype = table ? 'dine_in' : kiosk && body.type === 'dine_in' ? 'dine_in' : 'take_away';
+  const id = upsertOrder(null, { items, type: otype, table_id: table?.id, customer_name: body.customer_name,
+    customer_phone: body.customer_phone, note: body.note }, { source: kiosk ? 'kiosk' : 'self', status: 'pending' });
   if (s.self_order_mode === 'auto') tx(() => sendOrder(id));
   emitOrder(id, { new_self_order: true, table: table?.name || null });
   const created = getOrder(id);
@@ -954,12 +1026,14 @@ function clean(body, fields, partial) {
   }
   return o;
 }
-crud('categories', 'categories', { name: { t: 's', required: true, label: 'Nama' }, icon: { t: 's', max: 8, default: '🍽️' }, sort: { t: 'int', default: 0 } }, {
+crud('categories', 'categories', { name: { t: 's', required: true, label: 'Nama' }, icon: { t: 's', max: 8, default: '🍽️' }, sort: { t: 'int', default: 0 },
+  name_en: { t: 's', max: 60, default: '' }, days: { t: 'json', default: '[]' }, start_time: { t: 's', max: 5, default: '' }, end_time: { t: 's', max: 5, default: '' } }, {
+  out: (c) => ({ ...c, days: parseJSON(c.days, []) }),
   order: 'sort, id', beforeDelete: (id) => run('UPDATE products SET category_id = NULL WHERE category_id = ?', id) });
 crud('products', 'products', {
   category_id: { t: 'int' }, name: { t: 's', required: true, label: 'Nama produk' }, description: { t: 's', max: 300, default: '' },
   price: { t: 'int', default: 0 }, cost: { t: 'int', default: 0 }, image: { t: 's', max: 300, default: '' }, emoji: { t: 's', max: 8, default: '🍽️' },
-  sku: { t: 's', max: 40, default: '' }, options: { t: 'json', default: '[]' }, track_stock: { t: 'bool', default: 0 }, stock: { t: 'int', default: 0 },
+  sku: { t: 's', max: 40, default: '' }, options: { t: 'json', default: '[]' }, name_en: { t: 's', max: 80, default: '' }, description_en: { t: 's', max: 300, default: '' }, track_stock: { t: 'bool', default: 0 }, stock: { t: 'int', default: 0 },
   available: { t: 'bool', default: 1 }, station: { t: 's', max: 20, default: 'kitchen' }, recommended: { t: 'bool', default: 0 }, sort: { t: 'int', default: 0 },
 }, { where: 'WHERE active = 1', order: 'category_id, sort, id', softDelete: true, out: (p) => ({ ...p, options: parseJSON(p.options, []) }),
   before: (d, id) => { if (id && 'cost' in d && one('SELECT 1 FROM recipes WHERE product_id = ? LIMIT 1', id)) delete d.cost; if ('options' in d) validateOptions(d.options); if ('price' in d && d.price < 0) throw err(400, 'Harga tidak boleh negatif'); } });
@@ -1071,6 +1145,8 @@ route('GET', '/api/info', null, ({ req }) => ({ base: baseUrl(req), lan: lanIPs(
 // ============================================================ MODUL FITUR (inventori, promo, waitlist, printer, kas, audit, backup)
 require('./lib/features')({ db, q, one, all, run, tx, route, err, int, str, S, setSettings, broadcast, nowStr, localDate, randCode, randToken,
   hydrate, getOrder, audit, requireApproval, isMgrRole, currentShift, hashPin, pushToRoles, publicSettings, parseJSON, hooks, MGR, STAFF, DATA_DIR, baseUrl });
+require('./lib/features2')({ db, one, all, run, tx, route, err, int, str, S, setSettings, broadcast, nowStr, localDate, randCode, randToken,
+  hydrate, getOrder, audit, requireApproval, isMgrRole, currentShift, hashPin, pushToRoles, parseJSON, emitOrder, recalcWithInput, MGR, STAFF });
 
 // ============================================================ HTTP SERVER
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -1097,7 +1173,7 @@ function serveStatic(req, res, urlPath) {
 // ---------- manifest PWA dinamis (nama toko ikut pengaturan)
 const PWA_APPS = {
   pos: ['Kasir', '/pos/', '#f6f6fa'], order: [null, '/order/', '#ffffff'], kitchen: ['Dapur', '/kitchen/', '#121019'],
-  queue: ['Antrian', '/queue/', '#0d0b14'], admin: ['Back Office', '/admin/', '#f6f6fa'], waiter: ['Pelayan', '/waiter/', '#f6f6fa'], owner: ['Owner', '/owner/', '#f6f6fa'],
+  queue: ['Antrian', '/queue/', '#0d0b14'], kiosk: ['Kiosk', '/kiosk/', '#ffffff'], admin: ['Back Office', '/admin/', '#f6f6fa'], waiter: ['Pelayan', '/waiter/', '#f6f6fa'], owner: ['Owner', '/owner/', '#f6f6fa'],
 };
 function serveManifest(res, app, query) {
   const a = PWA_APPS[app];

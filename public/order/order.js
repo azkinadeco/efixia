@@ -1,5 +1,9 @@
 /* Effixia — aplikasi pemesanan pelanggan (self-order lewat QR) */
 const params = new URLSearchParams(location.search);
+const KIOSK = location.pathname.startsWith('/kiosk');
+const KIOSK_KEY = KIOSK ? (params.get('k') || (() => { try { return localStorage.getItem('effixia_kiosk_key'); } catch { return ''; } })() || '') : '';
+if (KIOSK && params.get('k')) try { localStorage.setItem('effixia_kiosk_key', params.get('k')); } catch { }
+if (KIOSK) document.documentElement.classList.add('kiosk');
 const TOKEN = params.get('t') || '';
 const CART_KEY = 'effixia_cart_' + (TOKEN || 'takeaway');
 const store = {
@@ -37,7 +41,9 @@ async function boot() {
   // manifest ikut membawa token meja supaya app yang di-install langsung membuka meja yang sama
   if (TOKEN) $('link[rel="manifest"]')?.setAttribute('href', '/manifest/order.webmanifest?t=' + encodeURIComponent(TOKEN));
   $('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', S.settings.store_name.slice(0, 14));
-  installNudge(S.settings.store_name, 'order');
+  if (!KIOSK) installNudge(S.settings.store_name, 'order');
+  if (KIOSK) return kioskBoot();
+  startI18n();
   // bersihkan item keranjang yang produknya sudah tidak ada
   S.cart = S.cart.filter((l) => S.products.some((p) => p.id === l.product_id && !p.sold_out));
   if (S.tracking) renderTrack(); else renderMenu();
@@ -66,15 +72,17 @@ function renderMenu(keepScroll) {
   app.innerHTML = `
     <div class="hero">
       <div class="row" style="gap:12px"><div class="logo">${esc(s.logo_emoji || '🍽️')}</div><div class="grow"><h1>${esc(s.store_name)}</h1><div class="sub">${esc(s.address || 'Pesan langsung dari HP — tanpa antre')}</div></div>
-        ${navigator.share ? '<button class="hero-btn" id="share" aria-label="Bagikan">⬆︎</button>' : ''}</div>
-      ${(S.promos || []).filter((p) => Pricing.isActive(p)).slice(0, 3).map((p) => `<div class="promo-pill">🎁 <b>${esc(p.name)}</b> · ${esc(Pricing.describe(p))}</div>`).join('')}
-      <div class="table-chip">${S.table ? `🪑 ${esc(S.table.name)} · Makan di tempat` : '🛍 Bawa pulang / ambil di kasir'}</div>
-      ${active ? `<div class="myorders" id="myorders">🧾 <span class="grow">Lihat status pesanan saya (${active})</span> →</div>` : ''}
+        ${S.settings.lang_en !== '0' ? `<button class="hero-btn" id="lang" aria-label="Bahasa" style="font-size:12px;width:auto;padding:0 10px">${LANG === 'en' ? '🇮🇩 ID' : '🇬🇧 EN'}</button>` : ''}
+        ${!KIOSK ? '<button class="hero-btn" id="theme" aria-label="Tema">🌓</button>' : ''}
+        ${navigator.share && !KIOSK ? '<button class="hero-btn" id="share" aria-label="Bagikan">⬆︎</button>' : ''}</div>
+      ${(S.promos || []).filter((p) => Pricing.isActive(p)).slice(0, 3).map((p) => `<div class="promo-pill">🎁 <b>${esc(pn(p))}</b> · ${esc(Pricing.describe(p))}</div>`).join('')}
+      <div class="table-chip">${S.table ? `🪑 ${esc(S.table.name)} · Makan di tempat` : KIOSK ? (S.kioskType === 'dine_in' ? '🍽 Makan di sini' : '🛍 Bawa pulang') : '🛍 Bawa pulang / ambil di kasir'}</div>
+      ${active && !KIOSK ? `<div class="myorders" id="myorders">🧾 <span class="grow">Lihat status pesanan saya (${active})</span> →</div>` : ''}
     </div>
     ${!S.open ? '<div class="closed">⏸ Pemesanan online sedang ditutup. Silakan pesan langsung di kasir.</div>' : ''}
     <div class="sticky">
       <div class="search"><input class="input" id="q" placeholder="Cari menu favoritmu…" value="${esc(S.search)}"></div>
-      <div class="tabs" id="tabs">${S.favs.size && S.products.some((p) => S.favs.has(p.id)) ? '<button data-c="fav">❤️ Favoritku</button>' : ''}${recs.length ? '<button data-c="rec">⭐ Rekomendasi</button>' : ''}${cats.map((c) => `<button data-c="${c.id}">${esc(c.icon || '')} ${esc(c.name)}</button>`).join('')}</div>
+      <div class="tabs" id="tabs">${S.favs.size && S.products.some((p) => S.favs.has(p.id)) ? '<button data-c="fav">❤️ Favoritku</button>' : ''}${recs.length ? '<button data-c="rec">⭐ Rekomendasi</button>' : ''}${cats.map((c) => `<button data-c="${c.id}">${esc(c.icon || '')} ${esc(cn(c))}</button>`).join('')}</div>
     </div>
     <div id="list"></div>
     ${S.cart.length ? '' : ''}
@@ -87,8 +95,8 @@ function renderMenu(keepScroll) {
     } else {
       const favs = S.products.filter((p) => S.favs.has(p.id));
       $('#list').innerHTML = (favs.length ? `<div class="section" id="sec-fav"><h2>❤️ Favoritku</h2>${favs.map(itemRow).join('')}</div>` : '') + (recs.length ?`<div class="section" id="sec-rec" style="padding-left:0;padding-right:0"><h2 style="padding:0 16px">⭐ Rekomendasi</h2><div class="recs">${recs.map((p) => `
-          <div class="rec" data-id="${p.id}">${thumb(p, 0)}<div class="n">${esc(p.name)}</div><div class="p">${rp(p.price)}</div></div>`).join('')}</div></div>` : '')
-        + cats.map((c) => `<div class="section" id="sec-${c.id}"><h2>${esc(c.icon || '')} ${esc(c.name)}</h2>${S.products.filter((p) => p.category_id === c.id).map(itemRow).join('')}</div>`).join('')
+          <div class="rec" data-id="${p.id}">${thumb(p, 0)}<div class="n">${esc(pn(p))}</div><div class="p">${rp(p.price)}</div></div>`).join('')}</div></div>` : '')
+        + cats.map((c) => `<div class="section" id="sec-${c.id}"><h2>${esc(c.icon || '')} ${esc(cn(c))}${c.scheduled ? ` <span class="badge ${c.open_now ? 'badge-ok' : ''}" style="vertical-align:middle">🕘 ${esc(scheduleText(c))}</span>` : ''}</h2>${S.products.filter((p) => p.category_id === c.id).map(itemRow).join('')}</div>`).join('')
         + (uncategorized.length ? `<div class="section"><h2>Lainnya</h2>${uncategorized.map(itemRow).join('')}</div>` : '');
     }
     $$('#list [data-id]').forEach((el) => {
@@ -108,6 +116,8 @@ function renderMenu(keepScroll) {
     const sec = $('#sec-' + b.dataset.c); if (sec) scrollTo({ top: sec.offsetTop - 110, behavior: 'smooth' });
   }));
   $('#myorders') && ($('#myorders').onclick = () => track(S.myOrders[S.myOrders.length - 1].code));
+  $('#lang') && ($('#lang').onclick = () => { setLang(LANG === 'en' ? 'id' : 'en'); renderMenu(true); renderCartBar(); });
+  $('#theme') && ($('#theme').onclick = () => { cycleTheme(); });
   $('#share') && ($('#share').onclick = () => navigator.share({ title: s.store_name, text: `Lihat menu ${s.store_name}`, url: location.origin + '/order/' }).catch(() => { }));
   // scroll-spy ringan: maks 1x per frame, hanya menyentuh DOM saat kategori aktif berubah.
   // Sengaja TIDAK memakai scrollIntoView() — di iOS Safari itu memotong momentum scroll (terasa lag & getar).
@@ -137,8 +147,8 @@ function renderMenu(keepScroll) {
 function itemRow(p) {
   const qty = S.cart.filter((l) => l.product_id === p.id).reduce((a, l) => a + l.qty, 0);
   return `<div class="item ${p.sold_out ? 'sold' : ''}" data-id="${p.id}">
-    <div class="grow"><div class="n">${esc(p.name)}</div><div class="d">${esc(p.description || '')}</div>
-      <div class="p">${rp(p.price)}</div>${p.sold_out ? '<span class="badge badge-bad" style="margin-top:6px">Habis</span>' : ''}</div>
+    <div class="grow"><div class="n">${esc(pn(p))}</div><div class="d">${esc(pd(p))}</div>
+      <div class="p">${rp(p.price)}</div>${p.sold_out ? `<span class="badge ${p.off_schedule ? '' : 'badge-bad'}" style="margin-top:6px">${p.off_schedule ? 'Belum tersedia jam ini' : 'Habis'}</span>` : ''}</div>
     <div class="pic">${thumb(p, 0)}${p.sold_out ? '' : `<button class="add ${qty ? 'in' : ''}">${qty ? qty + ' di keranjang' : 'Tambah'}</button>`}</div>
   </div>`;
 }
@@ -165,7 +175,7 @@ function openItem(p, line) {
   const price = () => p.price + p.options.reduce((a, g) => a + g.choices.filter((c) => sel[g.name].has(c.name)).reduce((x, c) => x + (+c.price || 0), 0), 0);
   openModal({
     body: `<div style="margin:-4px -20px 0">${p.image ? `<img src="${esc(p.image)}" style="width:100%;height:220px;object-fit:cover;border-radius:18px 18px 0 0">` : `<div class="thumb" style="width:100%;height:180px;font-size:90px;border-radius:18px 18px 0 0">${esc(p.emoji)}</div>`}</div>
-      <div style="padding-top:16px"><div class="row between"><h2>${esc(p.name)}</h2><button class="fav-btn" id="it-fav" aria-label="Favorit">${S.favs.has(p.id) ? '❤️' : '🤍'}</button></div><div class="muted" style="margin:4px 0 6px">${esc(p.description || '')}</div><div style="font-weight:800;font-size:18px">${rp(p.price)}</div></div>
+      <div style="padding-top:16px"><div class="row between"><h2>${esc(pn(p))}</h2><button class="fav-btn" id="it-fav" aria-label="Favorit">${S.favs.has(p.id) ? '❤️' : '🤍'}</button></div><div class="muted" style="margin:4px 0 6px">${esc(pd(p))}</div><div style="font-weight:800;font-size:18px">${rp(p.price)}</div></div>
       ${p.options.map((g) => `<div style="margin-top:18px" data-g="${esc(g.name)}">
         <div class="row between" style="margin-bottom:8px"><b>${esc(g.name)}</b><span class="badge ${g.required ? 'badge-bad' : ''}">${g.required ? 'Wajib · pilih 1' : g.multi ? 'Opsional · boleh lebih dari 1' : 'Opsional'}</span></div>
         ${g.choices.map((c) => `<label class="row between" style="padding:10px 0;border-bottom:1px solid var(--line-2);cursor:pointer" data-c="${esc(c.name)}">
@@ -236,7 +246,7 @@ function openCart() {
         if (!S.cart.length) { m.close(); renderMenu(true); return; }
         $('#c-items', el).innerHTML = S.cart.map((l) => {
           const p = S.products.find((x) => x.id === l.product_id);
-          return `<div class="ci" data-k="${l.key}">${thumb(p, 56)}<div class="grow"><b>${esc(p.name)}</b>
+          return `<div class="ci" data-k="${l.key}">${thumb(p, 56)}<div class="grow"><b>${esc(pn(p))}</b>
             ${l.options.length ? `<div class="muted small">${esc(optText(l.options))}</div>` : ''}${l.note ? `<div class="small" style="color:var(--warn)">“${esc(l.note)}”</div>` : ''}
             ${p.options.length ? '<a class="small" href="#" data-edit>Ubah</a>' : ''}</div>
             <div class="col" style="align-items:flex-end;gap:6px"><b class="tnum">${rp(lineUnit(l) * l.qty)}</b><div class="mini-step"><button data-d="-1">−</button><span>${l.qty}</span><button data-d="1">+</button></div></div></div>`;
@@ -263,9 +273,11 @@ function openCart() {
         try {
           const o = await api.post('/api/public/orders', {
             table_token: TOKEN || undefined, customer_name: S.me.name, customer_phone: S.me.phone, note: $('#c-note', el).value,
+            kiosk_key: KIOSK ? KIOSK_KEY : undefined, type: KIOSK ? S.kioskType : undefined,
             items: S.cart.map((l) => ({ product_id: l.product_id, qty: l.qty, note: l.note, options: l.options.map((x) => ({ group: x.group, choice: x.choice })) })),
           });
           S.cart = []; saveCart();
+          if (KIOSK) { m.close(); return kioskDone(o); }
           S.myOrders.push({ code: o.code, at: Date.now() }); store.set('effixia_orders', S.myOrders);
           m.close(); track(o.code, o);
         } catch (e) { toast(e.message, 'bad'); btn.disabled = false; btn.textContent = 'Coba lagi'; }
@@ -337,6 +349,7 @@ function renderTrack(fromRefresh) {
       </div>
     </div>
     ${!cancelled && o.kitchen_status !== 'served' ? `<div id="t-notify-box" style="margin-top:12px"></div>` : ''}
+    <div id="t-review"></div>
     <div class="help-row"><button class="btn btn-lg" id="t-again">🔁 Pesan sama lagi</button><button class="btn btn-primary btn-lg" id="t-more">＋ Menu lain</button></div>
     <div class="center muted small" style="margin-top:18px">Halaman ini update otomatis. Simpan link ini untuk cek status kapan saja.</div>
   </div>`;
@@ -356,6 +369,7 @@ function renderTrack(fromRefresh) {
     $('#t-back').onclick(); setTimeout(openCart, 150);
   };
   drawNotify(o);
+  drawReview(o);
   $$('[data-code]').forEach((b) => (b.onclick = () => track(b.dataset.code)));
   const call = async (reason) => {
     try { await api.post('/api/public/call-waiter', { table_token: TOKEN, reason }); toast(reason === 'bill' ? '🧾 Bill segera diantar ke mejamu' : '🙋 Pelayan segera datang', 'ok'); }
@@ -383,4 +397,143 @@ async function drawNotify(o) {
     box.innerHTML = '<button class="btn btn-soft btn-lg btn-block" id="t-inst">📲 Install app untuk notifikasi pesanan siap</button>';
     $('#t-inst').onclick = () => doInstall(S.settings.store_name);
   }
+}
+
+// ================================================================ BAHASA (ID / EN)
+// default selalu Bahasa Indonesia (banyak HP di Indonesia memakai bahasa sistem Inggris); EN hanya bila dipilih pelanggan
+let LANG = (() => { try { return localStorage.getItem('effixia_lang') || 'id'; } catch { return 'id'; } })();
+if (!['id', 'en'].includes(LANG)) LANG = 'id';
+function setLang(l) { LANG = l; try { localStorage.setItem('effixia_lang', l); } catch { } document.documentElement.lang = l; }
+const pn = (p) => (LANG === 'en' && p.name_en) || p.name;
+const pd = (p) => (LANG === 'en' && p.description_en) || p.description || '';
+const cn = (c) => (LANG === 'en' && c.name_en) || c.name;
+const DAYS_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab']; const DAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const scheduleText = (c) => [c.days?.length && c.days.length < 7 ? c.days.map((d) => (LANG === 'en' ? DAYS_EN : DAYS_ID)[d]).join(', ') : '', c.start_time && c.end_time ? c.start_time + '–' + c.end_time : ''].filter(Boolean).join(' · ');
+// kamus teks antarmuka (dicocokkan per node teks utuh / pola)
+const EN = {
+  'Tambah': 'Add', 'Lihat keranjang': 'View cart', 'Keranjang Saya': 'My Cart', 'Nama pemesan *': 'Your name *', 'Catatan pesanan': 'Order note', 'Opsional': 'Optional',
+  'Subtotal': 'Subtotal', 'Total': 'Total', '⭐ Rekomendasi': '⭐ Recommended', '❤️ Favoritku': '❤️ My favorites', 'Hasil pencarian': 'Search results', 'Lainnya': 'Others',
+  'Habis': 'Sold out', 'Belum tersedia jam ini': 'Not available now', 'Wajib · pilih 1': 'Required · pick 1', 'Opsional · boleh lebih dari 1': 'Optional · pick any', 'Gratis': 'Free',
+  'Ubah': 'Edit', 'Menunggu konfirmasi kasir': 'Waiting for cashier confirmation', 'Sebentar ya, pesananmu sedang dicek': 'Hang on, we are checking your order',
+  'Pesananmu sudah siap!': 'Your order is ready!', 'Pelayan akan segera mengantar ke mejamu': 'Our staff will bring it to your table', 'Silakan ambil di counter': 'Please pick it up at the counter',
+  'Selamat menikmati!': 'Enjoy your meal!', 'Terima kasih sudah memesan': 'Thank you for ordering', 'Jangan lupa bayar di kasir ya': 'Please pay at the cashier',
+  'Sedang dimasak': 'Being prepared', 'Pesananmu sedang disiapkan dapur': 'The kitchen is preparing your order', 'Masuk antrian dapur': 'In the kitchen queue',
+  'Pesananmu berikutnya!': 'You are next!', 'NOMOR ANTRIAN': 'QUEUE NUMBER', 'Diterima': 'Received', 'Dimasak': 'Cooking', 'Siap': 'Ready', 'Selesai': 'Done',
+  '🙋 Panggil Pelayan': '🙋 Call Staff', '🧾 Minta Bill': '🧾 Request Bill', 'Rincian pesanan': 'Order details', 'Lunas': 'Paid', 'Bayar di kasir': 'Pay at cashier',
+  '🔁 Pesan sama lagi': '🔁 Order again', '＋ Menu lain': '＋ More items', '← Menu': '← Menu', 'Pesanan dibatalkan': 'Order cancelled', 'Silakan hubungi kasir': 'Please contact the cashier',
+  'Halaman ini update otomatis. Simpan link ini untuk cek status kapan saja.': 'This page updates automatically. Save the link to check your order anytime.',
+  '🛍 Bawa pulang / ambil di kasir': '🛍 Takeaway / pick up at counter', 'Pesan langsung dari HP — tanpa antre': 'Order from your phone — no queue',
+  '⏸ Pemesanan online sedang ditutup. Silakan pesan langsung di kasir.': '⏸ Online ordering is closed. Please order at the cashier.', 'Mengirim pesanan…': 'Sending order…', 'Coba lagi': 'Try again',
+  '🔔 Kabari saya saat pesanan siap': '🔔 Notify me when ready', '📲 Install app untuk notifikasi pesanan siap': '📲 Install app to get notified', 'Promo': 'Promo',
+  'Tukar poin': 'Points redeemed', 'Diskon': 'Discount', 'Service': 'Service', '🍽 Makan di sini': '🍽 Dine in', '🛍 Bawa pulang': '🛍 Takeaway',
+  'Bagaimana pesananmu?': 'How was your order?', 'Kirim ulasan': 'Send review', 'Ceritakan pengalamanmu (opsional)': 'Tell us more (optional)', 'Terima kasih atas ulasanmu!': 'Thanks for your review!',
+  'Catatan': 'Note', 'Catatan (opsional)': 'Note (optional)', 'Contoh: tidak pakai es': 'e.g. no ice', 'Cari menu favoritmu…': 'Search the menu…', 'Opsional · kumpulkan poin': 'Optional · earn points',
+  'Nama kamu (dipanggil saat pesanan siap)': 'Your name (we call it when ready)', 'Isi nama kamu dulu ya': 'Please enter your name', 'Maaf, menu ini sedang habis': 'Sorry, this item is sold out',
+  'Pemesanan online sedang ditutup': 'Online ordering is closed', 'Siap! Kamu akan dikabari 🔔': 'Done! We will notify you 🔔', '🎉 Pesananmu sudah siap!': '🎉 Your order is ready!',
+  '🙋 Pelayan segera datang': '🙋 Staff is on the way', '🧾 Bill segera diantar ke mejamu': '🧾 Your bill is on the way', 'Menu di pesanan ini sedang tidak tersedia': 'Items in this order are not available',
+};
+const EN_RX = [
+  [/^🪑 (.+) · Makan di tempat$/, '🪑 $1 · Dine in'], [/^(\d+) di keranjang$/, '$1 in cart'], [/^Lihat status pesanan saya \((\d+)\)$/, 'View my orders ($1)'],
+  [/^Pesan Sekarang · (.+)$/, 'Order Now · $1'], [/^Tambah · (.+)$/, 'Add · $1'], [/^Perbarui · (.+)$/, 'Update · $1'], [/^(\d+) pesanan lagi sebelum pesananmu$/, '$1 orders ahead of you'],
+  [/^(.+) ditambahkan$/, '$1 added'], [/^(\d+) menu ditambahkan ke keranjang$/, '$1 items added to cart'], [/^⭐ Kamu dapat \+(\d+) poin member!$/, '⭐ You earned +$1 member points!'],
+  [/^Pembayaran dilakukan di kasir/, 'Please pay at the cashier when you finish, or ask staff for the bill.'], [/^Silakan bayar di kasir/, 'Please pay at the cashier with your queue number.'],
+];
+function tr(text) {
+  if (LANG !== 'en') return text;
+  const t = text.trim(); if (!t) return text;
+  if (EN[t]) return text.replace(t, EN[t]);
+  for (const [re, rep] of EN_RX) if (re.test(t)) return text.replace(t, t.replace(re, rep));
+  return text;
+}
+function translate(root) {
+  if (LANG !== 'en' || !root) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
+  for (const n of nodes) { if (n.parentElement?.closest('[data-noi18n]')) continue; const v = tr(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; }
+  root.querySelectorAll?.('[placeholder]').forEach((el) => { const v = tr(el.getAttribute('placeholder')); if (v !== el.getAttribute('placeholder')) el.setAttribute('placeholder', v); });
+}
+function startI18n() {
+  document.documentElement.lang = LANG;
+  let pending = false;
+  new MutationObserver(() => { if (LANG !== 'en' || pending) return; pending = true; requestAnimationFrame(() => { pending = false; translate(document.body); }); })
+    .observe(document.body, { childList: true, subtree: true, characterData: false });
+  translate(document.body);
+}
+
+// ================================================================ ULASAN
+async function drawReview(o) {
+  const box = $('#t-review'); if (!box || S.settings.review_enabled === '0') return;
+  const ready = o.status !== 'cancelled' && (o.payment_status === 'paid' || o.kitchen_status === 'served' || o.status === 'completed');
+  if (!ready) return;
+  const ex = await api.get(`/api/public/orders/${o.code}/review`).catch(() => null);
+  if (!$('#t-review')) return;
+  if (ex) { box.innerHTML = `<div class="notify-on" style="margin-top:14px"><span data-noi18n>${'⭐'.repeat(ex.rating)}</span> <span>Terima kasih atas ulasanmu!</span></div>`; return; }
+  const TAGS_GOOD = ['Enak', 'Cepat', 'Ramah', 'Bersih', 'Porsi pas']; const TAGS_BAD = ['Lama', 'Kurang enak', 'Pesanan salah', 'Mahal'];
+  const TAG_EN = { Enak: 'Tasty', Cepat: 'Fast', Ramah: 'Friendly', Bersih: 'Clean', 'Porsi pas': 'Good portion', Lama: 'Slow', 'Kurang enak': 'Not tasty', 'Pesanan salah': 'Wrong order', Mahal: 'Pricey' };
+  let rating = 0; const tags = new Set();
+  const draw = () => {
+    const list = rating && rating <= 3 ? [...TAGS_BAD, ...TAGS_GOOD] : TAGS_GOOD;
+    box.innerHTML = `<div class="card card-pad review-card"><b>Bagaimana pesananmu?</b>
+      <div class="stars">${[1, 2, 3, 4, 5].map((n) => `<button data-r="${n}" class="${n <= rating ? 'on' : ''}" aria-label="${n}">★</button>`).join('')}</div>
+      ${rating ? `<div class="row wrap" style="gap:6px;justify-content:center">${list.map((t) => `<button class="chip ${tags.has(t) ? 'active' : ''}" data-t="${t}" data-noi18n style="height:32px">${LANG === 'en' ? TAG_EN[t] : t}</button>`).join('')}</div>
+        <textarea class="input" id="rv-c" rows="2" placeholder="Ceritakan pengalamanmu (opsional)" style="margin-top:10px"></textarea>
+        <button class="btn btn-primary btn-block" id="rv-go" style="margin-top:10px">Kirim ulasan</button>` : ''}</div>`;
+    $$('[data-r]', box).forEach((b) => (b.onclick = () => { const c = $('#rv-c', box)?.value; rating = +b.dataset.r; haptic(10); draw(); if (c) $('#rv-c', box).value = c; }));
+    $$('[data-t]', box).forEach((b) => (b.onclick = () => { tags.has(b.dataset.t) ? tags.delete(b.dataset.t) : tags.add(b.dataset.t); b.classList.toggle('active'); }));
+    if ($('#rv-go', box)) $('#rv-go', box).onclick = async () => {
+      try { await api.post(`/api/public/orders/${o.code}/review`, { rating, tags: [...tags], comment: $('#rv-c', box).value }); haptic(20); drawReview(o); }
+      catch (e) { toast(e.message, 'bad'); }
+    };
+  };
+  draw();
+}
+
+// ================================================================ MODE KIOSK
+let kioskIdle; let kioskCount;
+async function kioskBoot() {
+  startI18n();
+  const ok = KIOSK_KEY && (await api.get('/api/public/kiosk/check?k=' + encodeURIComponent(KIOSK_KEY)).catch(() => ({ ok: false }))).ok;
+  if (!ok) { app.innerHTML = '<div class="empty" style="padding-top:30vh"><div class="ico">🔒</div><h2>Link kiosk tidak valid</h2><div>Buka link kiosk dari Back Office › Pengaturan › Self-Order.</div></div>'; return; }
+  ['click', 'touchstart', 'keydown', 'scroll'].forEach((ev) => document.addEventListener(ev, kioskActivity, { passive: true }));
+  kioskAttract();
+}
+function kioskActivity() {
+  clearTimeout(kioskIdle);
+  kioskIdle = setTimeout(() => {
+    if ($('.kiosk-attract')) return;
+    if (!S.cart.length) return kioskReset();
+    openModal({ title: LANG === 'en' ? 'Still there?' : 'Masih di sana?', body: `<p>${LANG === 'en' ? 'Your order will be cleared in' : 'Pesanan akan dihapus dalam'} <b id="kc">15</b> ${LANG === 'en' ? 'seconds' : 'detik'}.</p>`,
+      foot: `<button class="btn btn-primary btn-lg btn-block" data-close>${LANG === 'en' ? 'Continue ordering' : 'Lanjut pesan'}</button>`,
+      onMount: (el) => { let n = 15; kioskCount = setInterval(() => { n--; if ($('#kc', el)) $('#kc', el).textContent = n; if (n <= 0) { clearInterval(kioskCount); kioskReset(); } }, 1000); },
+      onClose: () => clearInterval(kioskCount) });
+  }, 90000);
+}
+function kioskReset() {
+  clearInterval(kioskCount); $$('.modal-backdrop').forEach((x) => x.remove());
+  S.cart = []; saveCart(); S.me = { name: '', phone: '' }; S.search = '';
+  kioskAttract();
+}
+function kioskAttract() {
+  const s = S.settings;
+  scrollTo(0, 0);
+  app.innerHTML = `<div class="kiosk-attract">
+    <div class="ka-logo">${esc(s.logo_emoji || '🍽️')}</div><h1>${esc(s.store_name)}</h1>
+    <div class="ka-sub">${LANG === 'en' ? 'Order here, pay at the cashier' : 'Pesan di sini, bayar di kasir'}</div>
+    ${(S.promos || []).filter((p) => Pricing.isActive(p)).slice(0, 2).map((p) => `<div class="ka-promo">🎁 <b>${esc(p.name)}</b> · ${esc(Pricing.describe(p))}</div>`).join('')}
+    <div class="ka-btns"><button class="ka-btn" data-k="dine_in"><span>🍽</span>${LANG === 'en' ? 'Dine in' : 'Makan di sini'}</button><button class="ka-btn" data-k="take_away"><span>🛍</span>${LANG === 'en' ? 'Takeaway' : 'Bawa pulang'}</button></div>
+    ${s.lang_en !== '0' ? `<button class="btn btn-ghost" id="ka-lang" style="color:#fff">${LANG === 'en' ? '🇮🇩 Bahasa Indonesia' : '🇬🇧 English'}</button>` : ''}</div>`;
+  $$('.ka-btn').forEach((b) => (b.onclick = () => { S.kioskType = b.dataset.k; haptic(); renderMenu(); kioskActivity(); }));
+  if ($('#ka-lang')) $('#ka-lang').onclick = () => { setLang(LANG === 'en' ? 'id' : 'en'); kioskAttract(); };
+}
+function kioskDone(o) {
+  chime('ready');
+  let n = 15;
+  app.innerHTML = `<div class="kiosk-attract kiosk-done"><div class="ka-logo" style="background:#12a46a">✓</div>
+    <h1>${LANG === 'en' ? 'Order received!' : 'Pesanan diterima!'}</h1>
+    ${o.queue_label ? `<div class="ka-sub">${LANG === 'en' ? 'Your number' : 'Nomor antrian'}</div><div class="ka-num">${esc(o.queue_label)}</div>` : `<div class="ka-num" style="font-size:9vmin">${esc(o.customer_name)}</div>`}
+    <div class="ka-sub">${LANG === 'en' ? 'Please pay at the cashier' : 'Silakan bayar di kasir'} · <b>${rp(o.total)}</b></div>
+    <button class="btn btn-lg" id="ka-new" style="margin-top:3vh">${LANG === 'en' ? 'New order' : 'Pesanan baru'} (<span id="ka-c">${n}</span>)</button></div>`;
+  $('#ka-new').onclick = kioskReset;
+  clearInterval(kioskCount);
+  kioskCount = setInterval(() => { n--; if ($('#ka-c')) $('#ka-c').textContent = n; if (n <= 0) kioskReset(); }, 1000);
 }

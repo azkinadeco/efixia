@@ -142,8 +142,10 @@ function renderCats() {
   const counts = {};
   st.products.forEach((p) => { counts[p.category_id] = (counts[p.category_id] || 0) + 1; });
   const cats = [{ id: 'all', name: 'Semua', icon: '✨' }, ...(st.products.some((p) => p.recommended) ? [{ id: 'rec', name: 'Favorit', icon: '⭐' }] : []), ...st.categories.filter((c) => counts[c.id])];
-  $('#cats').innerHTML = cats.map((c) => `<button class="chip ${String(st.cat) === String(c.id) ? 'active' : ''}" data-id="${c.id}">${esc(c.icon || '')} ${esc(c.name)}</button>`).join('');
-  $$('#cats .chip').forEach((b) => (b.onclick = () => { st.cat = b.dataset.id; renderCats(); renderGrid(); }));
+  $('#cats').innerHTML = cats.map((c) => `<button class="chip ${String(st.cat) === String(c.id) ? 'active' : ''}" data-id="${c.id}">${esc(c.icon || '')} ${esc(c.name)}</button>`).join('')
+    + '<button class="chip" id="custom-item" style="border-style:dashed">✏️ Item custom</button>';
+  $('#custom-item').onclick = () => openCustomItem();
+  $$('#cats .chip[data-id]').forEach((b) => (b.onclick = () => { st.cat = b.dataset.id; renderCats(); renderGrid(); }));
 }
 function filteredProducts() {
   const q = st.search.trim().toLowerCase();
@@ -177,6 +179,61 @@ function addProduct(p) {
   addLine(p, [], '', 1);
 }
 function sig(opts) { return opts.map((o) => o.group + ':' + o.choice).sort().join('|'); }
+const CHANNEL_LABEL = { '': 'Langsung', gofood: 'GoFood', grabfood: 'GrabFood', shopeefood: 'ShopeeFood' };
+const channelMarkup = () => { try { return JSON.parse(st.settings.channel_markup || '{}'); } catch { return {}; } };
+/** harga satuan efektif: harga dasar → markup ojol (dibulatkan Rp100) → diskon item */
+function unitOf(i) {
+  let b = i.unit_price;
+  const m = st.cart?.channel ? +(channelMarkup()[st.cart.channel] || 0) : 0;
+  if (m && !i.custom) b = Math.round((b * (1 + m / 100)) / 100) * 100;
+  return Math.round((b * (100 - (i.disc_pct || 0))) / 100);
+}
+/** harga dasar item dari server (tanpa markup & diskon) agar bisa dihitung ulang di kasir */
+function baseOf(i) {
+  if (i.custom) return i.orig_price ?? i.unit_price;
+  const p = st.products.find((x) => x.id === i.product_id);
+  return p ? p.price + (i.options || []).reduce((a, o) => a + (+o.price || 0), 0) : (i.orig_price ?? i.unit_price);
+}
+const mapItem = (i) => ({ key: uid(), id: i.id, product_id: i.product_id, name: i.name, unit_price: baseOf(i), qty: i.qty, options: i.options, note: i.note,
+  sent: !!i.sent, disc_pct: i.disc_pct || 0, custom: !!i.custom, station: i.station });
+function discChips(cur = 0) {
+  const P = [0, 10, 20, 25, 50, 100];
+  return `<div class="field" style="margin-top:14px"><label>🏷 Diskon item ini</label><div class="row wrap" id="li-disc" style="gap:6px">${P.map((v) => `<button class="chip ${cur === v ? 'active' : ''}" data-d="${v}" style="height:32px">${v ? v + '%' : 'Tanpa'}</button>`).join('')}
+    <input class="input" id="li-dc" inputmode="numeric" placeholder="lain %" style="width:86px;height:32px" value="${P.includes(cur) ? '' : cur}"></div></div>`;
+}
+function bindDisc(el, onChange) {
+  let v = null;
+  $$('#li-disc [data-d]', el).forEach((b) => (b.onclick = () => { v = +b.dataset.d; $('#li-dc', el).value = ''; $$('#li-disc [data-d]', el).forEach((x) => x.classList.toggle('active', x === b)); onChange?.(v); }));
+  $('#li-dc', el).oninput = (e) => { v = Math.min(100, num(e.target.value)); $$('#li-disc [data-d]', el).forEach((x) => x.classList.remove('active')); onChange?.(v); };
+  return () => v;
+}
+function openCustomItem(line) {
+  const d = line ? { ...line } : { name: '', unit_price: 0, qty: 1, station: 'kitchen', note: '', disc_pct: 0 };
+  openModal({
+    title: line ? 'Edit item custom' : '✏️ Item custom (harga bebas)',
+    body: `<div class="col"><div class="field"><label>Nama item</label><input class="input" id="ci-n" value="${esc(d.name)}" placeholder="mis. Kue ulang tahun, Biaya kirim" autofocus></div>
+      <div class="grid-2"><div class="field"><label>Harga satuan</label><div class="input-group"><span class="prefix">Rp</span><input class="input tnum" id="ci-p" inputmode="numeric" value="${d.unit_price ? fmtNum(d.unit_price) : ''}"></div></div>
+      <div class="field"><label>Jumlah</label><input class="input" id="ci-q" inputmode="numeric" value="${d.qty}"></div></div>
+      <div class="field"><label>Dikirim ke</label><select class="input" id="ci-s"><option value="kitchen">🍳 Dapur</option><option value="bar">🥤 Bar</option><option value="none">📦 Tidak perlu dapur</option></select></div>
+      <div class="field"><label>Catatan</label><input class="input" id="ci-note" value="${esc(d.note)}"></div></div>${discChips(d.disc_pct)}
+      <p class="muted small">Item custom tercatat di log audit.</p>`,
+    foot: `${line ? '<button class="btn btn-bad btn-icon" id="ci-del">🗑</button>' : ''}<div class="grow"></div><button class="btn" data-close>Batal</button><button class="btn btn-primary" id="ci-ok">${line ? 'Simpan' : 'Tambah'}</button>`,
+    onMount: (el, m) => {
+      $('#ci-s', el).value = d.station || 'kitchen';
+      const pi = $('#ci-p', el); pi.oninput = () => { const n = num(pi.value); pi.value = n ? fmtNum(n) : ''; };
+      const getDisc = bindDisc(el);
+      if (line) $('#ci-del', el).onclick = () => { st.cart.items = st.cart.items.filter((i) => i !== line); m.close(); renderCart(); };
+      $('#ci-ok', el).onclick = () => {
+        const name = $('#ci-n', el).value.trim(); const price = num(pi.value);
+        if (!name) return toast('Isi nama item', 'warn');
+        const upd = { name, unit_price: price, qty: Math.max(1, num($('#ci-q', el).value) || 1), station: $('#ci-s', el).value, note: $('#ci-note', el).value.trim(), disc_pct: getDisc() ?? d.disc_pct ?? 0 };
+        if (line) Object.assign(line, upd);
+        else st.cart.items.push({ key: uid(), id: null, product_id: null, custom: true, options: [], sent: false, ...upd });
+        m.close(); renderCart(); pulseFab();
+      };
+    },
+  });
+}
 function addLine(p, options, note, qty) {
   const unit = p.price + options.reduce((a, o) => a + o.price, 0);
   const ex = st.cart.items.find((i) => !i.sent && i.product_id === p.id && sig(i.options) === sig(options) && i.note === note);
@@ -191,7 +248,7 @@ function totals() {
   const c = st.cart;
   const catOf = (pid) => st.products.find((p) => p.id === pid)?.category_id;
   const t = Pricing.totals({
-    items: c.items.map((i) => ({ product_id: i.product_id, category_id: catOf(i.product_id), unit_price: i.unit_price, qty: i.qty })),
+    items: c.items.map((i) => ({ product_id: i.product_id, category_id: catOf(i.product_id), unit_price: unitOf(i), qty: i.qty })),
     promos: st.promos || [], settings: st.settings, voucher: c.voucher_code && st.voucher ? st.voucher : null,
     manual: c.voucher_code ? {} : { type: c.discount_type, value: c.discount_value }, points: c.points_redeem || 0,
   });
@@ -207,7 +264,7 @@ function display(state, data = {}) {
 function displayCart() {
   const c = st.cart; const t = totals();
   if (!c.items.length) return display('idle');
-  display('cart', { items: c.items.map((i) => ({ name: i.name, qty: i.qty, opts: optText(i.options), total: i.unit_price * i.qty })),
+  display('cart', { items: c.items.map((i) => ({ name: i.name, qty: i.qty, opts: optText(i.options), total: unitOf(i) * i.qty })),
     subtotal: t.sub, discount: t.disc + t.promo_discount + t.points_discount, service: t.service, tax: t.tax, total: t.total, customer: c.customer_name, promo: t.promo_name });
 }
 
@@ -225,6 +282,7 @@ function renderCart() {
         <button class="btn btn-ghost btn-sm" id="cart-clear" ${!c.items.length && !c.id ? 'disabled' : ''}>${c.id ? 'Tutup' : 'Kosongkan'}</button>
       </div>
       <div class="seg full" id="otype">${['dine_in', 'take_away', 'delivery'].map((k) => `<button data-t="${k}" class="${c.type === k ? 'active' : ''}">${ORDER_TYPE_SHORT[k]}</button>`).join('')}</div>
+      ${c.type === 'delivery' ? `<div class="seg full" id="ochan">${Object.entries(CHANNEL_LABEL).map(([k, v]) => `<button data-ch="${k}" class="${(c.channel || '') === k ? 'active' : ''}">${v}${k && channelMarkup()[k] ? ` <span class="muted small">+${channelMarkup()[k]}%</span>` : ''}</button>`).join('')}</div>` : ''}
       <div class="cart-meta" style="${tablesOn ? '' : 'grid-template-columns:1fr'}">
         ${tablesOn ? `<button class="meta-btn ${tbl ? 'set' : ''}" id="pick-table" ${c.type !== 'dine_in' ? 'disabled style="opacity:.45"' : ''}>🪑<div class="grow"><div class="k">Meja</div><div class="v ellipsis">${tbl ? esc(tbl.name) : 'Pilih meja'}</div></div></button>` : ''}
         <button class="meta-btn ${c.customer_name ? 'set' : ''}" id="pick-cust">👤<div class="grow"><div class="k">Pelanggan</div><div class="v ellipsis">${esc(c.customer_name || 'Tambah nama')}</div></div></button>
@@ -236,10 +294,10 @@ function renderCart() {
           <div class="name">${esc(i.name)}${i.sent ? '<span class="sent-tag">✓ DAPUR</span>' : ''}</div>
           ${i.options.length ? `<div class="opts">${esc(optText(i.options))}</div>` : ''}
           ${i.note ? `<div class="note">“${esc(i.note)}”</div>` : ''}
-          <div class="muted small">${rp(i.unit_price)}</div>
+          <div class="muted small">${i.disc_pct ? `<s>${rp(unitOf({ ...i, disc_pct: 0 }))}</s> <b style="color:var(--ok)">${rp(unitOf(i))} (−${i.disc_pct}%)</b>` : rp(unitOf(i))}${i.custom ? ' · <span class="badge" style="height:18px">custom</span>' : ''}</div>
         </div>
         <div class="col" style="align-items:flex-end;gap:6px">
-          <div class="price">${rp(i.unit_price * i.qty)}</div>
+          <div class="price">${rp(unitOf(i) * i.qty)}</div>
           <div class="qty"><button data-d="-1" ${i.sent ? 'disabled' : ''}>−</button><span>${i.qty}</span><button data-d="1" ${i.sent ? 'disabled' : ''}>+</button></div>
         </div>
       </div>`).join('') : `<div class="cart-empty"><div class="ico">🛒</div><div style="font-weight:700;color:var(--ink-2)">Keranjang kosong</div><div class="small">Ketuk menu di kiri untuk menambahkan</div></div>`}
@@ -270,7 +328,8 @@ function renderCart() {
     if (!c.id && c.items.length && !(await confirmDialog('Kosongkan keranjang?', { ok: 'Kosongkan', danger: true }))) return;
     resetCart();
   };
-  $$('#otype button', el).forEach((b) => (b.onclick = () => { c.type = b.dataset.t; if (c.type !== 'dine_in') c.table_id = null; renderCart(); }));
+  $$('#otype button', el).forEach((b) => (b.onclick = () => { c.type = b.dataset.t; if (c.type !== 'dine_in') c.table_id = null; if (c.type !== 'delivery') c.channel = ''; renderCart(); }));
+  $$('#ochan button', el).forEach((b) => (b.onclick = () => { c.channel = b.dataset.ch; renderCart(); renderGrid(); }));
   $('#pick-table', el) && ($('#pick-table', el).onclick = pickTable);
   $('#pick-cust', el).onclick = pickCustomer;
   $('#disc-btn', el).onclick = openDiscount;
@@ -295,11 +354,23 @@ function renderCart() {
 
 async function editLine(item) {
   if (item.sent) {
-    if (!(await confirmDialog(`<b>${esc(item.name)}</b> sudah dikirim ke dapur. Void item ini dari pesanan?`, { title: 'Void item', ok: 'Void item', danger: true }))) return;
-    st.cart.items = st.cart.items.filter((i) => i !== item);
-    renderCart(); renderGrid();
-    return toast('Item di-void. Simpan pesanan untuk menerapkan.', 'warn');
+    return openModal({
+      title: `${esc(item.name)} <span class="sent-tag">✓ DAPUR</span>`,
+      body: `<p class="muted" style="margin-top:0">Item ini sudah dikirim ke dapur — jumlah & varian terkunci.</p>${discChips(item.disc_pct || 0)}`,
+      foot: '<button class="btn btn-bad" id="sl-void">🗑 Void item</button><div class="grow"></div><button class="btn" data-close>Batal</button><button class="btn btn-primary" id="sl-ok">Terapkan diskon</button>',
+      onMount: (el, m) => {
+        const getDisc = bindDisc(el);
+        $('#sl-ok', el).onclick = () => { const v = getDisc(); if (v != null) item.disc_pct = v; m.close(); renderCart(); toast('Diskon item diterapkan — simpan/bayar untuk mengirim ke server', 'ok'); };
+        $('#sl-void', el).onclick = async () => {
+          m.close();
+          if (!(await confirmDialog(`<b>${esc(item.name)}</b> sudah dikirim ke dapur. Void item ini dari pesanan?`, { title: 'Void item', ok: 'Void item', danger: true }))) return;
+          st.cart.items = st.cart.items.filter((i) => i !== item); renderCart(); renderGrid();
+          toast('Item di-void. Simpan pesanan untuk menerapkan.', 'warn');
+        };
+      },
+    });
   }
+  if (item.custom) return openCustomItem(item);
   const p = st.products.find((x) => x.id === item.product_id);
   if (!p) return;
   openProductModal(p, item);
@@ -319,15 +390,18 @@ function openProductModal(p, line) {
       ${p.options.map((g) => `<div class="opt-group" data-g="${esc(g.name)}">
         <div class="gh">${esc(g.name)} ${g.required ? '<span class="badge badge-bad">Wajib</span>' : '<span class="badge">Opsional</span>'} ${g.multi ? '<span class="muted small">bisa pilih lebih dari 1</span>' : ''}</div>
         <div class="opt-choices">${g.choices.map((c) => `<button class="opt-choice" data-c="${esc(c.name)}">${esc(c.name)}${+c.price ? `<small>${c.price > 0 ? '+' : ''}${fmtNum(c.price)}</small>` : ''}</button>`).join('')}</div></div>`).join('')}
-      <div class="field" style="margin-top:14px"><label>Catatan untuk dapur</label><input class="input" id="pm-note" placeholder="Contoh: jangan pakai bawang" value="${esc(line?.note || '')}"></div>`,
+      <div class="field" style="margin-top:14px"><label>Catatan untuk dapur</label><input class="input" id="pm-note" placeholder="Contoh: jangan pakai bawang" value="${esc(line?.note || '')}"></div>
+      ${discChips(line?.disc_pct || 0)}`,
     foot: `${line ? '<button class="btn btn-bad btn-icon" id="pm-del" title="Hapus">🗑</button>' : ''}<div class="stepper" style="margin-right:auto"><button id="pm-minus">−</button><span id="pm-qty">${qty}</span><button id="pm-plus">+</button></div>
       <button class="btn btn-primary btn-lg" id="pm-add"></button>`,
     onMount: (el) => {
       const draw = () => {
         $$('.opt-group', el).forEach((ge) => $$('.opt-choice', ge).forEach((b) => b.classList.toggle('on', sel[ge.dataset.g].has(b.dataset.c))));
         $('#pm-qty', el).textContent = qty;
-        $('#pm-add', el).textContent = `${line ? 'Simpan' : 'Tambah'} · ${rp(price() * qty)}`;
+        $('#pm-add', el).textContent = `${line ? 'Simpan' : 'Tambah'} · ${rp(Math.round((price() * (100 - (disc ?? line?.disc_pct ?? 0))) / 100) * qty)}`;
       };
+      let disc = null;
+      bindDisc(el, (v) => { disc = v; draw(); });
       $$('.opt-group', el).forEach((ge) => {
         const g = p.options.find((x) => x.name === ge.dataset.g);
         $$('.opt-choice', ge).forEach((b) => (b.onclick = () => {
@@ -347,7 +421,9 @@ function openProductModal(p, line) {
         const options = [];
         p.options.forEach((g) => g.choices.forEach((c) => { if (sel[g.name].has(c.name)) options.push({ group: g.name, choice: c.name, price: +c.price || 0 }); }));
         const note = $('#pm-note', el).value.trim();
-        if (line) { Object.assign(line, { options, note, qty, unit_price: price() }); renderCart(); renderGrid(); }
+        const dp = disc ?? line?.disc_pct ?? 0;
+        if (line) { Object.assign(line, { options, note, qty, unit_price: price(), disc_pct: dp }); renderCart(); renderGrid(); }
+        else if (dp) { st.cart.items.push({ key: uid(), id: null, product_id: p.id, name: p.name, unit_price: price(), qty, options, note, sent: false, disc_pct: dp }); renderCart(); renderGrid(); pulseFab(); }
         else addLine(p, options, note, qty);
         m.close();
       };
@@ -394,8 +470,10 @@ function pickCustomer() {
         clearTimeout(t);
         t = setTimeout(async () => {
           const list = await api.get('/api/customers/lookup?phone=' + encodeURIComponent(e.target.value)).catch(() => []);
-          $('#cu-found', el).innerHTML = list.map((x, i) => { const [tl, tc] = tierOf(x, st.settings); return `<button class="meta-btn set" style="width:100%;margin-bottom:6px;height:auto;padding:8px 10px" data-i="${i}">⭐<div class="grow"><div class="v">${esc(x.name)} · ${esc(x.phone)} <span class="badge ${tc}">${tl}</span></div><div class="k">${x.visits}x kunjungan · <b>${fmtNum(x.points)} poin</b> (≈ ${rp(x.points * +(st.settings.points_value || 0))})</div></div></button>`; }).join('');
-          $$('#cu-found button', el).forEach((b) => (b.onclick = () => { const x = list[+b.dataset.i]; $('#cu-name', el).value = x.name; $('#cu-phone', el).value = x.phone; c.customer = x; $('#cu-found', el).innerHTML = ''; }));
+          $('#cu-found', el).innerHTML = list.map((x, i) => { const [tl, tc] = tierOf(x, st.settings); return `<button class="meta-btn set" style="width:100%;margin-bottom:6px;height:auto;padding:8px 10px" data-i="${i}">⭐<div class="grow"><div class="v">${esc(x.name)} · ${esc(x.phone)} <span class="badge ${tc}">${tl}</span></div><div class="k">${x.visits}x kunjungan · <b>${fmtNum(x.points)} poin</b> (≈ ${rp(x.points * +(st.settings.points_value || 0))})${x.balance ? ` · 👛 saldo <b>${rp(x.balance)}</b>` : ''}</div></div></button>`; }).join('')
+            + (e.target.value.replace(/\D/g, '').length >= 8 ? '<button class="btn btn-sm btn-soft" id="cu-topup" style="margin-top:4px">👛 Top-up saldo member</button>' : '');
+          if ($('#cu-topup', el)) $('#cu-topup', el).onclick = () => openTopup($('#cu-phone', el).value, $('#cu-name', el).value);
+          $$('#cu-found button[data-i]', el).forEach((b) => (b.onclick = () => { const x = list[+b.dataset.i]; $('#cu-name', el).value = x.name; $('#cu-phone', el).value = x.phone; c.customer = x; $('#cu-found', el).innerHTML = ''; }));
         }, 300);
       };
       const ok = () => {
@@ -484,7 +562,9 @@ function payload(extra = {}) {
   return {
     type: c.type, table_id: c.type === 'dine_in' ? c.table_id : null, customer_name: c.customer_name, customer_phone: c.customer_phone, note: c.note,
     discount_type: c.voucher_code ? '' : c.discount_type, discount_value: c.discount_value, voucher_code: c.voucher_code, points_redeem: c.points_redeem || 0,
-    items: c.items.map((i) => ({ id: i.id, product_id: i.product_id, qty: i.qty, note: i.note, options: i.options.map((o) => ({ group: o.group, choice: o.choice })) })),
+    channel: c.type === 'delivery' ? c.channel || '' : '',
+    items: c.items.map((i) => (i.custom ? { id: i.id, custom: true, name: i.name, price: i.unit_price, qty: i.qty, note: i.note, station: i.station, disc_pct: i.disc_pct || 0 }
+      : { id: i.id, product_id: i.product_id, qty: i.qty, note: i.note, disc_pct: i.disc_pct || 0, options: i.options.map((o) => ({ group: o.group, choice: o.choice })) })),
     ...extra,
   };
 }
@@ -512,7 +592,7 @@ async function doPay() {
   try {
     const o = await saveCart(false);
     Object.assign(st.cart, { id: o.id, code: o.code, queue_label: o.queue_label });
-    st.cart.items = o.items.map((i) => ({ key: uid(), id: i.id, product_id: i.product_id, name: i.name, unit_price: i.unit_price, qty: i.qty, options: i.options, note: i.note, sent: !!i.sent }));
+    st.cart.items = o.items.map(mapItem);
     renderCart();
     openPayment(o);
   } catch (e) {
@@ -533,7 +613,7 @@ function offlineOrder() {
     subtotal: t.sub, discount: t.disc, promo_discount: t.promo_discount, promo_name: t.promo_name, points_discount: t.points_discount, points_redeemed: t.points_redeemed,
     service: t.service, tax: t.tax, total: t.total, voucher_code: c.voucher_code, created_at: now,
     staff_name: st.staff.name, payment_status: 'unpaid', payments: [],
-    items: c.items.map((i) => ({ ...i, subtotal: i.unit_price * i.qty })), body: payload({ send: true }),
+    items: c.items.map((i) => ({ ...i, subtotal: unitOf(i) * i.qty })), body: payload({ send: true }),
   };
 }
 function renderQueuePill() {
@@ -551,7 +631,7 @@ async function syncOffline() {
 }
 
 function openPayment(o, after) {
-  let method = 'Tunai'; const lines = [];
+  let method = 'Tunai'; const lines = []; let saldoBal = 0;
   const paidSoFar = () => lines.reduce((a, b) => a + b.amount, 0);
   const remaining = () => Math.max(0, o.total - paidSoFar());
   const suggestions = (n) => {
@@ -573,7 +653,7 @@ function openPayment(o, after) {
       const update = () => {
         const rem = remaining(); const amt = amountVal();
         const box = $('#p-change', el);
-        const ok = method === 'Tunai' ? amt >= rem : amt > 0 && amt <= rem;
+        const ok = method === 'Tunai' ? amt >= rem : amt > 0 && amt <= rem && (method !== 'Saldo' || amt <= saldoBal);
         if (box) {
           const diff = amt - rem;
           box.className = 'change-box ' + (diff < 0 ? 'short' : '');
@@ -595,7 +675,7 @@ function openPayment(o, after) {
              <input class="input cash-input tnum" id="p-amt" inputmode="numeric" value="${fmtNum(rem)}" autofocus>
              <div class="quick" style="margin-top:10px">${suggestions(rem).map((v, i) => `<button data-v="${v}">${i === 0 ? 'Uang pas' : fmtNum(v)}</button>`).join('')}</div>
              <div class="change-box" id="p-change" style="margin-top:12px"></div>`
-          : `<div class="grid-2"><div class="field"><label>Nominal</label><input class="input tnum" id="p-amt" inputmode="numeric" value="${fmtNum(rem)}"></div>
+          : `<div class="grid-2"><div class="field"><label>Nominal${method === 'Saldo' ? ` <span class="muted">(saldo ${rp(saldoBal)})</span>` : ''}</label><input class="input tnum" id="p-amt" inputmode="numeric" value="${fmtNum(method === 'Saldo' ? Math.min(saldoBal, rem) : rem)}"></div>
              <div class="field"><label>No. referensi / approval <span class="muted">(opsional)</span></label><input class="input" id="p-ref" placeholder="mis. 123456"></div></div>
              ${method === 'QRIS' ? (st.settings.qris_image ? `<div class="qris-box"><img src="${esc(st.settings.qris_image)}" alt="QRIS"><div class="muted small">Minta pelanggan scan QRIS (juga tampil di layar pelanggan), konfirmasi setelah dana masuk.</div></div>`
                : '<div class="muted small" style="margin-top:10px">💡 Upload gambar QRIS toko di Back Office › Pengaturan agar tampil di sini & di layar pelanggan.</div>') : ''}
@@ -610,6 +690,16 @@ function openPayment(o, after) {
         update();
       };
       $$('.method', el).forEach((b) => (b.onclick = () => { method = b.dataset.m; draw(); }));
+      // saldo member: tampilkan metode "Saldo" bila pelanggan punya saldo
+      if (o.customer_phone && !o.offline) api.get('/api/customers/lookup?phone=' + encodeURIComponent(o.customer_phone)).then((l) => {
+        const cu = l.find((x) => x.phone === o.customer_phone.replace(/\D/g, ''));
+        if (!cu || !(cu.balance > 0) || !$('#p-methods', el)) return;
+        saldoBal = cu.balance;
+        const b = document.createElement('button'); b.className = 'method'; b.dataset.m = 'Saldo';
+        b.innerHTML = `👛 Saldo <span class="muted small">${rp(cu.balance)}</span>`;
+        b.onclick = () => { method = 'Saldo'; draw(); };
+        $('#p-methods', el).prepend(b);
+      }).catch(() => { });
       $('#p-split', el).onclick = () => {
         const amt = amountVal();
         if (!(amt > 0 && amt < remaining())) return;
@@ -723,7 +813,8 @@ function orderCard(o) {
     <div class="row wrap" style="gap:6px">
       <span class="badge">${ORDER_TYPE_SHORT[o.type]}</span>
       ${o.table_name ? `<span class="badge badge-brand">🪑 ${esc(o.table_name)}</span>` : ''}
-      ${o.source === 'self' ? '<span class="badge badge-info">📱 Self-order</span>' : ''}
+      ${o.source === 'self' ? '<span class="badge badge-info">📱 Self-order</span>' : o.source === 'kiosk' ? '<span class="badge badge-info">🖥 Kiosk</span>' : ''}
+      ${o.channel ? `<span class="badge badge-warn">🛵 ${esc(CHANNEL_LABEL[o.channel] || o.channel)}</span>` : ''}
       ${o.payment_status === 'paid' ? '<span class="badge badge-ok">Lunas</span>' : '<span class="badge badge-bad">Belum bayar</span>'}
       ${unsent && o.status !== 'pending' ? '<span class="badge badge-warn">Item belum dikirim</span>' : ''}
     </div>
@@ -773,6 +864,7 @@ function openOrderDetail(o) {
       </div>`,
     foot: `<button class="btn btn-ghost" id="od-print">🖨 ${o.payment_status === 'paid' ? 'Struk' : 'Cetak Bill'}</button>
       ${unpaid && o.status !== 'pending' ? '<button class="btn btn-ghost" id="od-cancel" style="color:var(--bad)">Batalkan</button>' : ''}
+      ${unpaid && o.status !== 'pending' ? '<button class="btn btn-ghost" id="od-more">⋯ Split / Meja / Gabung</button>' : ''}
       ${o.payment_status === 'paid' ? '<button class="btn btn-ghost" id="od-refund" style="color:var(--bad)">Refund</button>' : ''}
       ${o.payment_status === 'paid' && o.customer_phone ? `<a class="btn btn-ghost" target="_blank" href="${waLink(o)}">💬 WA</a>` : ''}
       <div class="grow"></div>${actions.join('')}`,
@@ -787,6 +879,7 @@ function openOrderDetail(o) {
       on('od-served', () => act(() => api.post(`/api/orders/${o.id}/kitchen`, { status: 'served' }), 'Ditandai selesai disajikan'));
       on('od-pay', () => { m.close(); openPayment(o); });
       on('od-edit', () => { m.close(); loadOrderToCart(o); });
+      on('od-more', () => { m.close(); orderTools(o); });
       on('od-cancel', async () => { const r = await confirmDialog('Batalkan pesanan ini? Stok akan dikembalikan.', { ok: 'Batalkan pesanan', danger: true, input: 'Alasan pembatalan' }); if (r !== false) act(() => withApproval((ap) => api.post(`/api/orders/${o.id}/cancel`, { reason: r, ...ap })), 'Pesanan dibatalkan'); });
       on('od-refund', async () => { const r = await confirmDialog(`Refund ${rp(o.total)}? Transaksi akan dikeluarkan dari laporan penjualan.`, { ok: 'Proses refund', danger: true, input: 'Alasan refund' }); if (r !== false) act(() => withApproval((ap) => api.post(`/api/orders/${o.id}/refund`, { reason: r, ...ap })), 'Refund diproses'); });
     },
@@ -798,7 +891,7 @@ async function loadOrderToCart(o) {
     id: o.id, code: o.code, queue_label: o.queue_label, status: o.status, type: o.type, table_id: o.table_id,
     customer_name: o.customer_name, customer_phone: o.customer_phone, note: o.note,
     discount_type: o.discount_type === 'voucher' ? '' : o.discount_type, discount_value: o.discount_value, voucher_code: o.voucher_code, points_redeem: o.points_redeemed || 0,
-    items: o.items.map((i) => ({ key: uid(), id: i.id, product_id: i.product_id, name: i.name, unit_price: i.unit_price, qty: i.qty, options: i.options, note: i.note, sent: !!i.sent })),
+    channel: o.channel || '', items: o.items.map(mapItem),
   };
   st.voucher = o.voucher_code ? await api.get('/api/vouchers/' + o.voucher_code).catch(() => null) : null;
   if (o.customer_phone) st.cart.customer = (await api.get('/api/customers/lookup?phone=' + encodeURIComponent(o.customer_phone)).catch(() => []))[0] || null;
@@ -946,6 +1039,7 @@ function openUserMenu() {
         ${canInstall() ? '<button class="btn btn-block" id="um-install">📲 Install aplikasi Kasir</button>' : ''}
         <button class="btn btn-block" id="um-cash">💸 Kas masuk / keluar</button>
         <a class="btn btn-block" href="/display/?t=${TERMINAL}" target="_blank">🖥 Layar Pelanggan (terminal ${esc(TERMINAL)})</a>
+        <button class="btn btn-block" id="um-theme">🌓 Tema: ${themeLabel()}</button>
         <button class="btn btn-block" id="um-full">⛶ Layar penuh</button>
         <button class="btn btn-block btn-bad" id="um-out">Keluar</button>
       </div>`,
@@ -953,6 +1047,7 @@ function openUserMenu() {
       $('#um-push', el).onclick = () => staffPushFlow();
       if ($('#um-install', el)) $('#um-install', el).onclick = () => doInstall('Kasir');
       $('#um-cash', el).onclick = openCashMove;
+      $('#um-theme', el).onclick = (e) => { cycleTheme(); e.target.textContent = '🌓 Tema: ' + themeLabel(); };
       $('#um-full', el).onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
       $('#um-out', el).onclick = async () => { await api.post('/api/auth/logout').catch(() => { }); Auth.token = null; location.reload(); };
     },
@@ -1137,5 +1232,95 @@ function renderWaitlist() {
       <div class="field"><label>Catatan</label><input class="input" id="r-note" placeholder="mis. ulang tahun, butuh kursi bayi"></div></div>`,
     foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" id="r-ok">Simpan</button>',
     onMount: (m, h) => { $('#r-ok', m).onclick = async () => { try { await api.post('/api/reservations', { name: $('#r-n', m).value, phone: $('#r-ph', m).value, date: $('#r-d', m).value, time: $('#r-t', m).value, party_size: num($('#r-p', m).value), table_id: $('#r-tb', m).value, note: $('#r-note', m).value }); h.close(); st.resDate = $('#r-d', m).value; toast('Reservasi disimpan', 'ok'); loadWaitlist(); } catch (e) { toast(e.message, 'bad'); } }; },
+  });
+}
+
+// ================================================================ TOP-UP SALDO MEMBER
+function openTopup(phone, name) {
+  openModal({
+    title: '👛 Top-up saldo member',
+    body: `<div class="col"><div class="grid-2"><div class="field"><label>No. HP</label><input class="input" id="tp-ph" value="${esc(phone || '')}" inputmode="tel"></div><div class="field"><label>Nama</label><input class="input" id="tp-n" value="${esc(name || '')}"></div></div>
+      <div class="field"><label>Nominal</label><input class="input cash-input tnum" id="tp-a" inputmode="numeric" placeholder="0" autofocus></div>
+      <div class="quick">${[50000, 100000, 200000, 500000].map((v) => `<button data-v="${v}">${fmtNum(v)}</button>`).join('')}</div>
+      <div class="field"><label>Dibayar dengan</label><div class="seg full" id="tp-m">${['Tunai', 'QRIS', 'Transfer', 'Debit'].map((m, i) => `<button data-m="${m}" class="${i ? '' : 'active'}">${m}</button>`).join('')}</div></div>
+      <div class="muted small">Saldo bisa dipakai bayar di kasir (metode 👛 Saldo). Top-up tunai masuk kas shift, tidak dihitung sebagai penjualan.</div></div>`,
+    foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" id="tp-ok">Top-up</button>',
+    onMount: (el, m) => {
+      let method = 'Tunai';
+      const a = $('#tp-a', el); a.oninput = () => { const n = num(a.value); a.value = n ? fmtNum(n) : ''; };
+      $$('.quick button', el).forEach((b) => (b.onclick = () => { a.value = fmtNum(+b.dataset.v); }));
+      $$('#tp-m button', el).forEach((b) => (b.onclick = () => { method = b.dataset.m; $$('#tp-m button', el).forEach((x) => x.classList.toggle('active', x === b)); }));
+      $('#tp-ok', el).onclick = async () => {
+        try {
+          const c = await api.post('/api/customers/topup', { phone: $('#tp-ph', el).value, name: $('#tp-n', el).value, amount: num(a.value), method });
+          m.close(); toast(`Saldo ${c.name} sekarang ${rp(c.balance)}`, 'ok'); loadShift();
+          if (st.cart.customer_phone && st.cart.customer_phone.replace(/\D/g, '') === c.phone) st.cart.customer = c;
+        } catch (e) { toast(e.message, 'bad'); }
+      };
+    },
+  });
+}
+
+// ================================================================ SPLIT BILL / PINDAH MEJA / GABUNG BILL
+function orderTools(o) {
+  openModal({
+    title: `${esc(o.queue_label || '#' + o.code)} · alat bill`,
+    body: `<div class="col">
+      <button class="btn btn-lg btn-block" data-t="split">✂️ Split bill per item <span class="muted small">— bayar terpisah</span></button>
+      <button class="btn btn-lg btn-block" data-t="move">🪑 Pindah meja</button>
+      <button class="btn btn-lg btn-block" data-t="merge">🔗 Gabung dengan bill lain</button></div>`,
+    onMount: (el, m) => $$('[data-t]', el).forEach((b) => (b.onclick = () => { m.close(); ({ split: splitBill, move: moveTable, merge: mergeBill })[b.dataset.t](o); })),
+  });
+}
+function splitBill(o) {
+  const q = Object.fromEntries(o.items.map((i) => [i.id, 0]));
+  const m = openModal({
+    title: '✂️ Split bill', size: 'wide',
+    body: `<p class="muted" style="margin-top:0">Pilih item yang dipindah ke bill baru (mis. dibayar teman). Status dapur tetap.</p>
+      <div class="field" style="margin-bottom:10px"><label>Nama bill baru</label><input class="input" id="sp-n" placeholder="mis. Ani"></div>
+      <div id="sp-list"></div><div class="sum tnum card card-pad" id="sp-sum" style="margin-top:10px"></div>`,
+    foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" id="sp-ok">Pisahkan</button>',
+    onMount: (el) => {
+      const draw = () => {
+        $('#sp-list', el).innerHTML = o.items.map((i) => `<div class="line" style="align-items:center"><div class="info"><div class="name">${esc(i.name)}</div><div class="muted small">${i.qty}× · ${rp(i.unit_price)}</div></div>
+          <div class="qty"><button data-d="-1" data-i="${i.id}">−</button><span>${q[i.id]}</span><button data-d="1" data-i="${i.id}">+</button></div><button class="btn btn-sm btn-ghost" data-all="${i.id}">Semua</button></div>`).join('');
+        const moved = o.items.reduce((a, i) => a + q[i.id] * i.unit_price, 0);
+        $('#sp-sum', el).innerHTML = `<div class="r"><span>Pindah ke bill baru</span><b>${rp(moved)}</b></div><div class="r"><span>Sisa di bill ini</span><span>${rp(o.subtotal - moved)}</span></div><div class="muted small">* sebelum pajak/service</div>`;
+        $$('[data-d]', el).forEach((b) => (b.onclick = () => { const it = o.items.find((x) => x.id === +b.dataset.i); q[it.id] = Math.max(0, Math.min(it.qty, q[it.id] + +b.dataset.d)); draw(); }));
+        $$('[data-all]', el).forEach((b) => (b.onclick = () => { const it = o.items.find((x) => x.id === +b.dataset.all); q[it.id] = q[it.id] === it.qty ? 0 : it.qty; draw(); }));
+      };
+      draw();
+      $('#sp-ok', el).onclick = async () => {
+        const items = Object.entries(q).filter(([, v]) => v > 0).map(([k, v]) => ({ item_id: +k, qty: v }));
+        if (!items.length) return toast('Pilih item yang dipisah', 'warn');
+        try {
+          const r = await api.post(`/api/orders/${o.id}/split`, { items, customer_name: $('#sp-n', el).value });
+          m.close(); loadOrders(); toast(`Bill dipisah: #${r.created.code} ${rp(r.created.total)}`, 'ok');
+          if (await confirmDialog(`Bayar bill baru <b>${esc(r.created.customer_name || '#' + r.created.code)}</b> (${rp(r.created.total)}) sekarang?`, { ok: '💳 Bayar sekarang' })) openPayment(r.created);
+        } catch (e) { toast(e.message, 'bad'); }
+      };
+    },
+  });
+}
+function moveTable(o) {
+  const busy = new Set(st.orders.filter((x) => x.table_id && x.id !== o.id).map((x) => x.table_id));
+  openModal({
+    title: '🪑 Pindah ke meja…', size: 'wide',
+    body: `<div class="tmap">${st.tables.map((t) => `<button class="tcell ${busy.has(t.id) ? 'busy' : ''} ${t.id === o.table_id ? 'ready' : ''}" data-t="${t.id}" style="aspect-ratio:1.6"><div class="tname">${esc(t.name)}</div><div class="muted small">${busy.has(t.id) ? '● Terisi' : '👥 ' + t.seats}</div></button>`).join('')}</div>`,
+    onMount: (el, m) => $$('[data-t]', el).forEach((b) => (b.onclick = async () => {
+      try { const r = await api.post(`/api/orders/${o.id}/move`, { table_id: +b.dataset.t }); m.close(); loadOrders(); toast(`Dipindah ke ${r.table_name}`, 'ok'); } catch (e) { toast(e.message, 'bad'); }
+    })),
+  });
+}
+function mergeBill(o) {
+  const others = st.orders.filter((x) => x.id !== o.id && x.payment_status === 'unpaid' && x.status !== 'pending');
+  openModal({
+    title: `🔗 Gabungkan ke ${esc(o.queue_label || '#' + o.code)}`, size: 'wide',
+    body: others.length ? `<p class="muted" style="margin-top:0">Pilih bill yang ingin digabung. Semua itemnya pindah ke bill ini.</p><div class="ocards">${others.map(orderCard).join('')}</div>` : '<div class="empty">Tidak ada bill lain yang belum dibayar</div>',
+    onMount: (el, m) => $$('.ocard', el).forEach((c) => (c.onclick = async () => {
+      const f = others.find((x) => x.id === +c.dataset.id);
+      if (!(await confirmDialog(`Gabung <b>${esc(f.queue_label || '#' + f.code)}</b> (${rp(f.total)}) ke bill ini?`, { ok: 'Gabungkan' }))) return;
+      try { const r = await api.post(`/api/orders/${o.id}/merge`, { from_id: f.id }); m.close(); loadOrders(); toast(`Digabung · total ${rp(r.total)}`, 'ok'); openOrderDetail(r); } catch (e) { toast(e.message, 'bad'); }
+    })),
   });
 }

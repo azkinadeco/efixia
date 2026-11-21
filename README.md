@@ -41,6 +41,23 @@ Supaya tablet, HP pelanggan, dan TV bisa ikut terhubung, sambungkan perangkat ke
 | **Persetujuan PIN manajer & log audit** | Pengaturan › Keamanan, Log Aktivitas | Void item ke dapur, batal, refund, kas keluar & diskon besar oleh kasir wajib PIN manajer. Semua tercatat (siapa, disetujui siapa, nilai) |
 | **Backup & import/export** | Back Office › Backup & Data | Backup harian otomatis, unduh/restore. Import/export produk CSV (Excel/Sheets) |
 
+### Fitur restoran & pelanggan
+
+| Fitur | Di mana | Keterangan |
+|---|---|---|
+| **Split bill per item, pindah meja, gabung bill** | Kasir › Pesanan › ⋯ | Pecah bill (status dapur & antrian ikut), pindah meja, gabung 2 bill jadi satu |
+| **Item custom & diskon per item** | Kasir › ✏️ Item custom, ketuk baris keranjang | Harga bebas, diskon per item (juga untuk item yang sudah ke dapur). Di atas batas wajib PIN manajer |
+| **Harga ojek online** | Kasir › Delivery › GoFood/GrabFood/ShopeeFood | Markup % otomatis per platform (Pengaturan) |
+| **Saldo member** | Kasir › Pelanggan › 👛 Top-up, metode bayar 👛 Saldo | Deposit pelanggan, riwayat saldo, refund kembali ke saldo |
+| **Absensi staf** | Tombol ⏱ Absen di layar PIN, Back Office › Absensi | Clock in/out dengan PIN, rekap jam kerja |
+| **Ulasan pelanggan** | Halaman tracking pesanan, Back Office › Ulasan | Bintang + tag + komentar; ulasan ≤2★ dikirim ke HP owner |
+| **Mode kiosk** | `/kiosk/?k=…` (link di Pengaturan) | Tablet self-service di counter, auto-reset, tanpa batas rate |
+| **Menu bahasa Inggris** | Tombol 🇬🇧 EN di menu online & kiosk | Nama/deskripsi EN per produk & kategori |
+| **Jadwal menu** | Kategori › Jadwal | Menu sarapan/makan siang otomatis tidak bisa dipesan di luar jam |
+| **Analitik** | Back Office › Analitik | Waktu masak per menu, peta jam sibuk, menu engineering, pelanggan baru vs kembali, sumber pesanan |
+| **Ringkasan harian** | Pengaturan › Ringkasan Harian, App Owner | Push notifikasi ke owner tiap malam + bagikan ke WhatsApp |
+| **Mode gelap** | Menu tema di tiap aplikasi | Terang / gelap / ikuti HP, per perangkat |
+
 ## Deploy ke server (domain + HTTPS otomatis)
 
 ```bash

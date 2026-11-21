@@ -54,6 +54,12 @@
     .form-sec > p { margin: 0 0 16px; color: var(--ink-3); }
     .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line-2); }
     .menu-btn { display: none; }
+    .heat { border-collapse: separate; border-spacing: 3px; width: 100%; }
+    .heat th { font-size: 11px; color: var(--ink-3); font-weight: 600; padding: 0 2px; }
+    .heat td { height: 26px; min-width: 22px; border-radius: 5px; }
+    .quad { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .qd { border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+    @media (max-width: 700px) { .quad { grid-template-columns: 1fr; } }
     .qris-prev { width: 150px; height: 150px; border: 1px dashed var(--line); border-radius: 12px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: #fff; }
     .qris-prev img { width: 100%; height: 100%; object-fit: contain; }
     .print-qr { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10mm; padding: 10mm; width: 210mm; font-family: var(--font); color: #000; }

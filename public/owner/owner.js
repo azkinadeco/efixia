@@ -78,7 +78,10 @@ function home() {
     <div class="sec"><h3>🏆 Terlaris ${today.by_item.length ? 'hari ini' : '(7 hari)'}</h3>${top.map((x) => `<div class="hb"><span class="t ellipsis">${esc(x.name)}</span><div class="tr"><div class="f" style="width:${(x.qty / mt) * 100}%"></div></div><span class="v">${fmtNum(x.qty)}×</span></div>`).join('') || '<div class="muted small">Belum ada penjualan</div>'}</div>
     <div class="sec"><h3>💳 Pembayaran hari ini</h3>${pay.map((x) => `<div class="hb"><span class="t">${esc(x.method)}</span><div class="tr"><div class="f" style="width:${(x.total / mp) * 100}%"></div></div><span class="v">${rp(x.total)}</span></div>`).join('') || '<div class="muted small">Belum ada pembayaran</div>'}</div>
     ${today.low_stock.length ? `<div class="sec" style="border-color:var(--warn)"><h3>⚠️ Stok menipis</h3>${today.low_stock.map((p) => `<div class="row between small" style="padding:4px 0"><span>${esc(p.name)}</span><span class="badge ${p.stock <= 0 ? 'badge-bad' : 'badge-warn'}">${p.stock}</span></div>`).join('')}<button class="btn btn-sm btn-soft" style="margin-top:8px" id="gostock">Atur stok →</button></div>` : ''}
-    <div class="row" style="margin-top:12px"><a class="btn grow" href="/admin/#/reports">📈 Laporan lengkap</a><a class="btn grow" href="/pos/">🧾 Kasir</a></div>`;
+    <div class="sec"><h3>📝 Ringkasan hari ini</h3><pre id="daily" style="white-space:pre-wrap;font-family:var(--font);margin:0;line-height:1.6;font-size:13px" class="muted">Memuat…</pre>
+      <a class="btn btn-block btn-soft" id="daily-wa" target="_blank" style="margin-top:10px">💬 Bagikan ke WhatsApp</a></div>
+    <div class="row" style="margin-top:12px"><a class="btn grow" href="/admin/#/analytics">🧠 Analitik</a><a class="btn grow" href="/admin/#/reviews">💬 Ulasan</a><a class="btn grow" href="/pos/">🧾 Kasir</a></div>`;
+  api.get('/api/admin/daily-summary').then((r) => { if (!$('#daily')) return; $('#daily').textContent = r.text.replace(/\*/g, ''); $('#daily-wa').href = 'https://wa.me/?text=' + encodeURIComponent(r.text); }).catch(() => { if ($('#daily')) $('#daily').textContent = '-'; });
   if ($('#gostock')) $('#gostock').onclick = () => { O.tab = 'menu'; render(); };
 }
 function orders() {
@@ -116,10 +119,12 @@ function me() {
     <div class="col" style="margin-top:12px">
       <button class="btn btn-lg btn-block" id="push">🔔 Notifikasi pesanan online & panggilan</button>
       ${canInstall() ? '<button class="btn btn-lg btn-block" id="inst">📲 Install aplikasi Owner</button>' : ''}
+      <button class="btn btn-lg btn-block" id="theme">🌓 Tema: ${themeLabel()}</button>
       <a class="btn btn-lg btn-block" href="/admin/">⚙️ Back Office lengkap</a>
       <a class="btn btn-lg btn-block" href="/waiter/">🙋 Aplikasi Pelayan</a>
       <button class="btn btn-lg btn-block btn-bad" id="out">Keluar</button></div>`;
   $('#push').onclick = staffPushFlow;
+  $('#theme').onclick = (e) => { cycleTheme(); e.target.textContent = '🌓 Tema: ' + themeLabel(); };
   if ($('#inst')) $('#inst').onclick = () => doInstall('Owner');
   $('#out').onclick = async () => { await api.post('/api/auth/logout').catch(() => { }); Auth.token = null; location.reload(); };
 }

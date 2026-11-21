@@ -9,8 +9,8 @@ const pct = (a, b) => (b ? Math.round(((a - b) / b) * 100) : a ? 100 : 0);
 
 const PAGES = [
   ['dashboard', '📊', 'Dashboard'], ['sep', 'Katalog'], ['products', '🍔', 'Produk'], ['categories', '🗂️', 'Kategori'], ['vouchers', '🏷️', 'Voucher'], ['promos', '🎁', 'Promo Otomatis'], ['inventory', '📦', 'Bahan & Stok'],
-  ['sep', 'Operasional'], ['tables', '🪑', 'Meja & QR Order'], ['staff', '👥', 'Staf & Akses'], ['customers', '⭐', 'Pelanggan'],
-  ['sep', 'Analitik'], ['reports', '📈', 'Laporan'], ['audit', '🛡️', 'Log Aktivitas'], ['sep', 'Sistem'], ['settings', '⚙️', 'Pengaturan'], ['backup', '💾', 'Backup & Data'],
+  ['sep', 'Operasional'], ['tables', '🪑', 'Meja & QR Order'], ['staff', '👥', 'Staf & Akses'], ['customers', '⭐', 'Pelanggan'], ['attendance', '⏱', 'Absensi Staf'],
+  ['sep', 'Analitik'], ['reports', '📈', 'Laporan'], ['analytics', '🧠', 'Analitik'], ['reviews', '💬', 'Ulasan'], ['audit', '🛡️', 'Log Aktivitas'], ['sep', 'Sistem'], ['settings', '⚙️', 'Pengaturan'], ['backup', '💾', 'Backup & Data'],
 ];
 
 boot();
@@ -42,17 +42,20 @@ function shell() {
       <div class="sep">Aplikasi</div>
       <a class="nav" href="/pos/">🧾 Buka Kasir</a><a class="nav" href="/kitchen/" target="_blank">👨‍🍳 Layar Dapur</a><a class="nav" href="/queue/" target="_blank">📺 Layar Antrian</a>
       <a class="nav" href="/owner/">📈 App Owner (HP)</a><a class="nav" href="/waiter/">🙋 App Pelayan (HP)</a>
+      <a class="nav" href="#" id="theme-tg">🌓 Tema: <span id="theme-l"></span></a>
       <a class="nav" href="#" id="logout" style="color:var(--bad)">⏻ Keluar (${esc(A.staff.name)})</a>
     </aside>
     <main class="main" id="main"></main>
   </div>`;
+  $('#theme-l').textContent = themeLabel();
+  $('#theme-tg').onclick = (e) => { e.preventDefault(); cycleTheme(); $('#theme-l').textContent = themeLabel(); };
   $('#logout').onclick = async (e) => { e.preventDefault(); await api.post('/api/auth/logout').catch(() => { }); Auth.token = null; location.href = '/'; };
 }
 function route() {
   const page = (location.hash.match(/^#\/(\w+)/) || [])[1] || 'dashboard';
   $$('.side a.nav').forEach((a) => a.classList.toggle('active', a.dataset.p === page));
   $('#side').classList.remove('open');
-  const fn = { dashboard, products, categories, vouchers, tables, staff, customers, reports, settings, promos, inventory, audit, backup }[page] || dashboard;
+  const fn = { dashboard, products, categories, vouchers, tables, staff, customers, reports, settings, promos, inventory, audit, backup, attendance, reviews, analytics }[page] || dashboard;
   $('#main').innerHTML = '<div class="empty"><div class="spinner" style="margin:auto"></div></div>';
   fn($('#main')).catch((e) => { $('#main').innerHTML = `<div class="empty"><div class="ico">⚠️</div>${esc(e.message)}</div>`; });
   scrollTo(0, 0);
@@ -157,6 +160,8 @@ function productEditor(p, done) {
         <div class="grid-2"><div class="field"><label>Harga jual *</label><div class="input-group"><span class="prefix">Rp</span><input class="input tnum" id="f-price" inputmode="numeric" value="${fmtNum(d.price)}"></div></div>
           <div class="field"><label>Harga modal (HPP)</label><div class="input-group"><span class="prefix">Rp</span><input class="input tnum" id="f-cost" inputmode="numeric" value="${fmtNum(d.cost)}"></div></div></div>
         <div class="field"><label>Deskripsi <span class="muted">(tampil di menu online)</span></label><textarea class="input" id="f-desc" rows="2">${esc(d.description)}</textarea></div>
+        <details ${d.name_en || d.description_en ? 'open' : ''}><summary class="small" style="cursor:pointer;font-weight:700">🇬🇧 Versi bahasa Inggris (menu turis)</summary>
+          <div class="col" style="margin-top:8px"><input class="input" id="f-name-en" value="${esc(d.name_en || '')}" placeholder="Name in English"><textarea class="input" id="f-desc-en" rows="2" placeholder="Description in English">${esc(d.description_en || '')}</textarea></div></details>
         <div class="field"><label>Dikirim ke</label><select class="input" id="f-st">${Object.entries(STATIONS).map(([k, v]) => `<option value="${k}" ${d.station === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
         <div class="toggle-row"><div><b>⭐ Rekomendasi</b><div class="muted small">Tampil di bagian atas menu online & tab Favorit kasir</div></div><label class="switch"><input type="checkbox" id="f-rec" ${d.recommended ? 'checked' : ''}><span></span></label></div>
         <div class="toggle-row"><div><b>Lacak stok</b><div class="muted small">Otomatis “Habis” saat stok 0</div></div><div class="row"><input class="input tnum" id="f-stock" style="width:90px" value="${d.stock}" ${d.track_stock ? '' : 'disabled'}><label class="switch"><input type="checkbox" id="f-track" ${d.track_stock ? 'checked' : ''}><span></span></label></div></div>
@@ -221,7 +226,7 @@ function productEditor(p, done) {
       $('#f-save', el).onclick = async () => {
         const options = d.options.map((g) => ({ ...g, name: g.name.trim(), choices: g.choices.filter((c) => c.name.trim()).map((c) => ({ name: c.name.trim(), price: num(c.price) })) })).filter((g) => g.name && g.choices.length);
         const body = { name: $('#f-name', el).value, category_id: $('#f-cat', el).value ? +$('#f-cat', el).value : null, sku: $('#f-sku', el).value, price: num($('#f-price', el).value), cost: num($('#f-cost', el).value),
-          description: $('#f-desc', el).value, station: $('#f-st', el).value, recommended: $('#f-rec', el).checked, track_stock: $('#f-track', el).checked, stock: num($('#f-stock', el).value),
+          description: $('#f-desc', el).value, name_en: $('#f-name-en', el).value, description_en: $('#f-desc-en', el).value, station: $('#f-st', el).value, recommended: $('#f-rec', el).checked, track_stock: $('#f-track', el).checked, stock: num($('#f-stock', el).value),
           emoji: d.emoji || '🍽️', image: d.image || '', options };
         try {
           const saved = p ? await api.put('/api/admin/products/' + p.id, body) : await api.post('/api/admin/products', body);
@@ -238,14 +243,20 @@ function productEditor(p, done) {
 async function categories(el) {
   const [cats, prods] = await Promise.all([api.get('/api/admin/categories'), api.get('/api/admin/products')]);
   el.innerHTML = head('Kategori', '<button class="btn btn-primary" id="add">＋ Kategori</button>') + `<div class="card tbl-wrap"><table class="tbl"><thead><tr><th>Ikon</th><th>Nama</th><th class="num">Urutan</th><th class="num">Produk</th><th></th></tr></thead><tbody>
-    ${cats.map((c) => `<tr><td style="font-size:22px">${esc(c.icon)}</td><td><b>${esc(c.name)}</b></td><td class="num">${c.sort}</td><td class="num">${prods.filter((p) => p.category_id === c.id).length}</td>
+    ${cats.map((c) => `<tr><td style="font-size:22px">${esc(c.icon)}</td><td><b>${esc(c.name)}</b>${c.name_en ? ` <span class="muted small">· ${esc(c.name_en)}</span>` : ''}${(c.days || []).length || c.start_time ? ` <span class="badge badge-info">🕘 ${esc([(c.days || []).map((d) => DAY_NAMES[d]).join(', '), c.start_time && c.end_time ? c.start_time + '–' + c.end_time : ''].filter(Boolean).join(' · '))}</span>` : ''}</td><td class="num">${c.sort}</td><td class="num">${prods.filter((p) => p.category_id === c.id).length}</td>
     <td style="text-align:right"><button class="btn btn-sm" data-ed="${c.id}">Edit</button> <button class="btn btn-sm btn-ghost" data-del="${c.id}">🗑</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Belum ada kategori</td></tr>'}</tbody></table></div>`;
   const edit = (c) => openModal({
     title: c ? 'Edit Kategori' : 'Kategori Baru',
     body: `<div class="grid-3" style="grid-template-columns:80px 1fr 100px"><div class="field"><label>Ikon</label><input class="input" id="c-icon" value="${esc(c?.icon || '🍽️')}" style="text-align:center;font-size:20px"></div>
-      <div class="field"><label>Nama</label><input class="input" id="c-name" value="${esc(c?.name || '')}" autofocus></div><div class="field"><label>Urutan</label><input class="input" id="c-sort" value="${c?.sort ?? cats.length}"></div></div>`,
+      <div class="field"><label>Nama</label><input class="input" id="c-name" value="${esc(c?.name || '')}" autofocus></div><div class="field"><label>Urutan</label><input class="input" id="c-sort" value="${c?.sort ?? cats.length}"></div></div>
+      <div class="field" style="margin-top:12px"><label>Nama dalam bahasa Inggris <span class="muted">(menu turis)</span></label><input class="input" id="c-en" value="${esc(c?.name_en || '')}" placeholder="mis. Breakfast"></div>
+      <div class="divider"></div><b>🕘 Jadwal tersedia</b> <span class="muted small">— kosongkan = selalu tersedia. Cocok untuk menu sarapan / makan siang.</span>
+      <div class="row wrap" id="c-days" style="margin:10px 0">${DAY_NAMES.map((n, i) => `<button class="chip ${(c?.days || []).includes(i) ? 'active' : ''}" data-d="${i}" style="height:32px">${n}</button>`).join('')}</div>
+      <div class="grid-2"><div class="field"><label>Jam mulai</label><input type="time" class="input" id="c-st" value="${esc(c?.start_time || '')}"></div><div class="field"><label>Jam selesai</label><input type="time" class="input" id="c-et" value="${esc(c?.end_time || '')}"></div></div>`,
     foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" id="c-ok">Simpan</button>',
-    onMount: (m, h) => { $('#c-ok', m).onclick = async () => { const b = { icon: $('#c-icon', m).value, name: $('#c-name', m).value, sort: num($('#c-sort', m).value) }; try { c ? await api.put('/api/admin/categories/' + c.id, b) : await api.post('/api/admin/categories', b); h.close(); route(); } catch (e) { toast(e.message, 'bad'); } }; },
+    onMount: (m, h) => { $$('#c-days [data-d]', m).forEach((x) => (x.onclick = () => x.classList.toggle('active'))); $('#c-ok', m).onclick = async () => { const b = { icon: $('#c-icon', m).value, name: $('#c-name', m).value, sort: num($('#c-sort', m).value),
+      name_en: $('#c-en', m).value, days: $$('#c-days .active', m).map((x) => +x.dataset.d), start_time: $('#c-st', m).value, end_time: $('#c-et', m).value };
+      if (!!b.start_time !== !!b.end_time) return toast('Isi jam mulai & selesai, atau kosongkan keduanya', 'warn'); try { c ? await api.put('/api/admin/categories/' + c.id, b) : await api.post('/api/admin/categories', b); h.close(); route(); } catch (e) { toast(e.message, 'bad'); } }; },
   });
   $('#add').onclick = () => edit(null);
   $$('[data-ed]').forEach((b) => (b.onclick = () => edit(cats.find((c) => c.id === +b.dataset.ed))));
@@ -340,11 +351,20 @@ async function customers(el) {
     <p class="muted small" style="margin-top:12px">⭐ Pelanggan otomatis tercatat saat kasir/pelanggan mengisi no. WhatsApp. 1 poin per ${rp(A.settings.points_per_amount)} belanja.</p>`;
   const draw = (q = '') => {
     const rows = list.filter((c) => !q || (c.name || '').toLowerCase().includes(q) || c.phone.includes(q));
-    $('#ct').innerHTML = rows.length ? `<table class="tbl"><thead><tr><th>Nama</th><th>No. HP</th><th class="num">Kunjungan</th><th class="num">Poin</th><th class="num">Total belanja</th><th>Terakhir</th><th></th></tr></thead><tbody>
-      ${rows.map((c) => `<tr><td><b>${esc(c.name)}</b>${c.visits >= 5 ? ' <span class="badge badge-warn">VIP</span>' : ''}</td><td>${esc(c.phone)}</td><td class="num">${c.visits}</td><td class="num">${fmtNum(c.points)}</td><td class="num"><b>${rp(c.total_spent)}</b></td><td class="small">${fmtDateTime(c.last_visit)}</td>
-      <td><a class="btn btn-sm" target="_blank" href="https://wa.me/${c.phone.replace(/^0/, '62')}">💬 WA</a></td></tr>`).join('')}</tbody></table>` : '<div class="empty"><div class="ico">⭐</div>Belum ada pelanggan</div>';
+    $('#ct').innerHTML = rows.length ? `<table class="tbl"><thead><tr><th>Nama</th><th>No. HP</th><th class="num">Kunjungan</th><th class="num">Poin</th><th class="num">Saldo</th><th class="num">Total belanja</th><th>Terakhir</th><th></th></tr></thead><tbody>
+      ${rows.map((c) => `<tr><td><b>${esc(c.name)}</b>${c.visits >= 5 ? ' <span class="badge badge-warn">VIP</span>' : ''}</td><td>${esc(c.phone)}</td><td class="num">${c.visits}</td><td class="num">${fmtNum(c.points)}</td><td class="num">${c.balance ? `<b style="color:var(--brand)">${rp(c.balance)}</b>` : '<span class="muted">-</span>'}</td><td class="num"><b>${rp(c.total_spent)}</b></td><td class="small">${fmtDateTime(c.last_visit)}</td>
+      <td style="white-space:nowrap"><button class="btn btn-sm" data-bal="${esc(c.phone)}">👛 Saldo</button> <a class="btn btn-sm" target="_blank" href="https://wa.me/${c.phone.replace(/^0/, '62')}">💬 WA</a></td></tr>`).join('')}</tbody></table>` : '<div class="empty"><div class="ico">⭐</div>Belum ada pelanggan</div>';
   };
   $('#cq').oninput = (e) => draw(e.target.value.toLowerCase());
+  $('#ct').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-bal]'); if (!b) return;
+    const c = await api.get('/api/customers/' + encodeURIComponent(b.dataset.bal) + '/balance');
+    const T = { topup: ['Top-up', 'up'], pay: ['Bayar', 'down'], refund: ['Refund', 'up'], adjust: ['Penyesuaian', ''] };
+    openModal({ title: `👛 Saldo ${esc(c.name)}`, size: 'wide',
+      body: `<div class="kpis"><div class="card kpi"><div class="l">Saldo sekarang</div><div class="v">${rp(c.balance)}</div></div><div class="card kpi"><div class="l">Poin</div><div class="v">${fmtNum(c.points)}</div></div></div>
+        <div class="card tbl-wrap">${c.moves.length ? `<table class="tbl"><thead><tr><th>Waktu</th><th>Jenis</th><th>Keterangan</th><th class="num">Nominal</th></tr></thead><tbody>${c.moves.map((m) => `<tr><td class="small">${fmtDateTime(m.created_at)}</td><td>${T[m.type]?.[0] || m.type}</td><td class="small">${esc([m.method, m.order_code ? '#' + m.order_code : '', m.staff_name, m.note].filter(Boolean).join(' · '))}</td><td class="num"><b class="${m.amount < 0 ? 'down' : 'up'}">${m.amount > 0 ? '+' : ''}${rp(m.amount)}</b></td></tr>`).join('')}</tbody></table>` : '<div class="empty">Belum ada riwayat saldo</div>'}</div>
+        <p class="muted small">Top-up saldo dilakukan dari Kasir (form pelanggan › 👛 Top-up).</p>` });
+  });
   $('#csv').onclick = () => downloadCSV('pelanggan.csv', [['Nama', 'HP', 'Kunjungan', 'Poin', 'Total belanja', 'Terakhir'], ...list.map((c) => [c.name, c.phone, c.visits, c.points, c.total_spent, c.last_visit])]);
   draw();
 }
@@ -444,12 +464,24 @@ async function settings(el) {
       <div class="toggle-row"><div><b>Alur pesanan masuk</b><div class="muted small">“Konfirmasi kasir” lebih aman; “Langsung ke dapur” lebih cepat</div></div>
         <select class="input" data-k="self_order_mode" style="width:auto"><option value="confirm" ${s.self_order_mode === 'confirm' ? 'selected' : ''}>Konfirmasi kasir dulu</option><option value="auto" ${s.self_order_mode === 'auto' ? 'selected' : ''}>Langsung ke dapur</option></select></div>
       <div style="margin-top:12px">${inp('public_url', 'URL publik (opsional)', 'placeholder="https://order.tokoanda.com"', `Kosongkan untuk memakai alamat jaringan lokal: ${esc(s.lan_urls.join(', ') || '-')}`)}</div>
+      ${tog('lang_en', 'Menu bahasa Inggris', 'Tombol 🇬🇧 EN di menu online & kiosk — isi nama EN di produk/kategori')}
+      ${tog('review_enabled', 'Ulasan pelanggan', 'Pelanggan bisa memberi bintang & komentar setelah pesanan selesai')}
+      <div class="toggle-row"><div><b>🖥 Mode Kiosk</b><div class="muted small">Tablet self-service di counter: pelanggan pesan sendiri, bayar di kasir. Buka link ini di tablet & install ke Home Screen.</div></div>
+        <button class="btn btn-sm" id="kiosk-btn" type="button">Tampilkan link kiosk</button></div>
       ${tog('waitlist_enabled', 'Waiting list meja online', 'Tamu ambil nomor antre meja di /antre/ & dipanggil lewat layar antrian')}
       ${tog('reservation_enabled', 'Reservasi online', 'Tamu bisa booking meja untuk tanggal & jam tertentu')}
     </div>
     <div class="card form-sec"><h3>⭐ Loyalti Member</h3><p>Poin otomatis dari no. WhatsApp pelanggan, bisa ditukar jadi potongan.</p>
       <div class="grid-3">${inp('points_value', 'Nilai 1 poin saat ditukar (Rp)', 'inputmode="numeric"', '1 poin = Rp' + fmtNum(s.points_value) + ' · cashback ≈ ' + (s.points_per_amount ? Math.round((+s.points_value / +s.points_per_amount) * 1000) / 10 : 0) + '%')}
         ${inp('tier_silver', '🥈 Silver mulai belanja (Rp)', 'inputmode="numeric"')}${inp('tier_gold', '🥇 Gold mulai belanja (Rp)', 'inputmode="numeric"')}</div>
+    </div>
+    <div class="card form-sec"><h3>🛵 Harga Ojek Online</h3><p>Markup otomatis saat kasir memilih pesanan Delivery › GoFood / GrabFood / ShopeeFood (menutup komisi aplikasi). Dibulatkan ke Rp100.</p>
+      <div class="grid-3" id="chan">${['gofood', 'grabfood', 'shopeefood'].map((k) => `<div class="field"><label>${{ gofood: 'GoFood', grabfood: 'GrabFood', shopeefood: 'ShopeeFood' }[k]} (+%)</label><input class="input" data-ch="${k}" inputmode="numeric" value="${(() => { try { return JSON.parse(s.channel_markup || '{}')[k] ?? 0; } catch { return 0; } })()}"></div>`).join('')}</div>
+      <input type="hidden" data-k="channel_markup" id="chan-val" value="${esc(s.channel_markup || '{}')}">
+    </div>
+    <div class="card form-sec"><h3>📊 Ringkasan Harian</h3><p>Notifikasi ringkasan penjualan ke HP pemilik/manajer setiap hari (aktifkan notifikasi di App Owner).</p>
+      <div class="row wrap"><div class="field"><label>Jam kirim</label><input type="time" class="input" data-k="daily_report_time" value="${esc(s.daily_report_time || '22:00')}" style="width:auto"></div>
+        <button class="btn" id="daily-prev" type="button" style="align-self:flex-end">👁 Lihat ringkasan hari ini</button></div>
     </div>
     <div class="card form-sec"><h3>💳 QRIS Statis</h3><p>Ditampilkan di kasir & layar pelanggan saat metode QRIS dipilih.</p>
       <div class="row" style="gap:16px"><div id="qris-prev" class="qris-prev">${s.qris_image ? `<img src="${esc(s.qris_image)}" alt="QRIS">` : '<span class="muted small">Belum ada</span>'}</div>
@@ -465,6 +497,26 @@ async function settings(el) {
       <div class="grid-3" style="margin-top:8px">${inp('approval_discount_pct', 'Diskon manual di atas (%) butuh PIN', 'inputmode="numeric"')}${inp('backup_keep', 'Simpan backup otomatis (hari)', 'inputmode="numeric"')}</div>
       ${tog('inventory_autosoldout', 'Menu habis otomatis bila bahan baku kurang', 'Berdasarkan resep produk di menu Bahan & Stok')}
     </div>`;
+  // ---- channel, kiosk, ringkasan
+  $$('#chan [data-ch]').forEach((i) => (i.oninput = () => { const o = {}; $$('#chan [data-ch]').forEach((x) => { o[x.dataset.ch] = Math.max(0, Math.min(100, num(x.value))); }); $('#chan-val').value = JSON.stringify(o); }));
+  $('#kiosk-btn').onclick = async () => {
+    const show = async (k) => {
+      const url = `${(s.public_url || location.origin).replace(/\/+$/, '')}/kiosk/?k=${k}`;
+      openModal({ title: '🖥 Link Mode Kiosk', body: `<div class="center"><img src="/api/qr?text=${encodeURIComponent(url)}" style="width:200px;margin:0 auto;background:#fff;padding:8px;border-radius:12px"><div class="small" style="word-break:break-all;margin-top:8px;font-family:monospace">${esc(url)}</div></div>
+        <p class="muted small">Scan dengan tablet kiosk. Link ini rahasia — siapa pun yang punya link bisa membuat pesanan tanpa batas. Ganti link bila tablet hilang.</p>`,
+        foot: '<button class="btn btn-ghost" id="k-reset" style="color:var(--bad)">Ganti link</button><div class="grow"></div><button class="btn" id="k-copy">Salin</button><a class="btn btn-primary" href="' + url + '" target="_blank">Buka</a>',
+        onMount: (el, m) => {
+          $('#k-copy', el).onclick = () => navigator.clipboard?.writeText(url).then(() => toast('Link disalin', 'ok'));
+          $('#k-reset', el).onclick = async () => { if (!(await confirmDialog('Ganti link kiosk? Tablet lama harus membuka link baru.', { danger: true, ok: 'Ganti' }))) return; const r = await api.post('/api/admin/kiosk/reset'); m.close(); show(r.key); };
+        } });
+    };
+    show((await api.get('/api/admin/kiosk')).key);
+  };
+  $('#daily-prev').onclick = async () => {
+    const r = await api.get('/api/admin/daily-summary');
+    openModal({ title: '📊 Ringkasan hari ini', body: `<pre style="white-space:pre-wrap;font-family:var(--font);margin:0;line-height:1.6">${esc(r.text.replace(/\*/g, ''))}</pre>`,
+      foot: `<a class="btn btn-primary" target="_blank" href="https://wa.me/?text=${encodeURIComponent(r.text)}">💬 Bagikan ke WhatsApp</a>` });
+  };
   // ---- QRIS
   $('#qris-file').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
@@ -727,4 +779,76 @@ async function backup(el) {
     } catch (x) { toast(x.message, 'bad'); }
     e.target.value = '';
   };
+}
+
+// ================================================================ ABSENSI STAF
+async function attendance(el) {
+  const st = attendance.st || (attendance.st = { from: dateAdd(todayStr(), -6), to: todayStr() });
+  const r = await api.get(`/api/admin/attendance?from=${st.from}&to=${st.to}`);
+  const hm = (m) => `${Math.floor(m / 60)} j ${m % 60} m`;
+  el.innerHTML = head('Absensi Staf', '<button class="btn" id="csv">⬇ Export CSV</button>') + `
+    <p class="muted" style="margin-top:-8px">Staf absen masuk & pulang dengan PIN di layar login Kasir / Dapur / Pelayan (tombol ⏱ Absen).</p>
+    <div class="card card-pad" style="margin-bottom:14px"><b>🟢 Sedang bertugas (${r.on_duty.length})</b>
+      <div class="row wrap" style="margin-top:8px;gap:8px">${r.on_duty.map((d) => `<span class="badge badge-ok" style="height:28px;font-size:13px">${esc(d.name)} · sejak ${fmtTime(d.clock_in)}</span>`).join('') || '<span class="muted small">Tidak ada</span>'}</div></div>
+    <div class="row wrap" style="margin-bottom:12px"><input type="date" class="input" id="af" value="${st.from}" style="width:auto"><span class="muted">s/d</span><input type="date" class="input" id="at" value="${st.to}" style="width:auto"></div>
+    <div class="cards2"><div class="card tbl-wrap"><table class="tbl"><thead><tr><th>Staf</th><th>Masuk</th><th>Pulang</th><th class="num">Durasi</th></tr></thead><tbody>
+      ${r.rows.map((a) => `<tr><td><b>${esc(a.name)}</b> <span class="muted small">${esc(a.role)}</span></td><td>${fmtDateTime(a.clock_in)}</td><td>${a.clock_out ? fmtDateTime(a.clock_out) : '<span class="badge badge-ok">bertugas</span>'}</td><td class="num">${hm(a.minutes)}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Belum ada absensi</td></tr>'}</tbody></table></div>
+      <div class="card card-pad"><h3>Rekap jam kerja</h3>${r.summary.map((p) => `<div class="hbar"><div class="t ellipsis"><b>${esc(p.name)}</b></div><div class="v" style="width:auto">${p.days} hari · ${hm(p.minutes)}</div></div>`).join('') || '<div class="muted small">-</div>'}</div></div>`;
+  $('#af').onchange = (e) => { st.from = e.target.value; route(); };
+  $('#at').onchange = (e) => { st.to = e.target.value; route(); };
+  $('#csv').onclick = () => downloadCSV(`absensi-${st.from}_${st.to}.csv`, [['Staf', 'Peran', 'Masuk', 'Pulang', 'Menit'], ...r.rows.map((a) => [a.name, a.role, a.clock_in, a.clock_out, a.minutes])]);
+}
+
+// ================================================================ ULASAN
+async function reviews(el) {
+  const st = reviews.st || (reviews.st = { from: dateAdd(todayStr(), -29), to: todayStr(), min: 0 });
+  const r = await api.get(`/api/admin/reviews?from=${st.from}&to=${st.to}`);
+  const max = Math.max(1, ...r.dist);
+  const list = r.list.filter((x) => !st.min || x.rating <= st.min);
+  el.innerHTML = head('Ulasan Pelanggan') + `
+    <div class="cards2"><div class="card card-pad"><div class="row" style="gap:20px"><div class="center"><div style="font-size:48px;font-weight:800">${r.avg || '-'}</div><div style="color:#ffb400;font-size:20px">${'★'.repeat(Math.round(r.avg))}${'☆'.repeat(5 - Math.round(r.avg))}</div><div class="muted small">${r.count} ulasan</div></div>
+      <div class="grow">${[5, 4, 3, 2, 1].map((n) => `<div class="hbar" style="margin-bottom:6px;cursor:pointer" data-min="${n <= 2 ? n : 0}"><div class="t" style="width:40px">${n} ★</div><div class="track"><div class="fill" style="width:${(r.dist[n - 1] / max) * 100}%;background:${n >= 4 ? 'var(--ok)' : n === 3 ? 'var(--warn)' : 'var(--bad)'}"></div></div><div class="v" style="width:40px">${r.dist[n - 1]}</div></div>`).join('')}</div></div></div>
+      <div class="card card-pad"><h3>Yang paling sering disebut</h3><div class="row wrap" style="gap:6px">${r.tags.map(([t, n]) => `<span class="badge ${['Lama', 'Kurang enak', 'Pesanan salah', 'Mahal'].includes(t) ? 'badge-bad' : 'badge-ok'}" style="height:28px;font-size:13px">${esc(t)} · ${n}</span>`).join('') || '<span class="muted small">-</span>'}</div></div></div>
+    <div class="row wrap" style="margin-bottom:12px"><input type="date" class="input" id="rf" value="${st.from}" style="width:auto"><span class="muted">s/d</span><input type="date" class="input" id="rt" value="${st.to}" style="width:auto">
+      <div class="seg"><button data-f="0" class="${!st.min ? 'active' : ''}">Semua</button><button data-f="2" class="${st.min === 2 ? 'active' : ''}">⚠️ Buruk (≤2★)</button></div></div>
+    <div class="col">${list.map((x) => `<div class="card card-pad"><div class="row between"><b style="color:#ffb400;font-size:18px">${'★'.repeat(x.rating)}<span style="color:var(--line)">${'★'.repeat(5 - x.rating)}</span></b><span class="muted small">${fmtDateTime(x.created_at)} · #${esc(x.code)}${x.table_name ? ' · ' + esc(x.table_name) : ''}</span></div>
+      <div style="margin-top:6px"><b>${esc(x.customer_name || 'Pelanggan')}</b>${x.comment ? ': ' + esc(x.comment) : ''}</div>${x.tags.length ? `<div class="row wrap" style="gap:4px;margin-top:6px">${x.tags.map((t) => `<span class="badge">${esc(t)}</span>`).join('')}</div>` : ''}</div>`).join('') || '<div class="empty"><div class="ico">💬</div>Belum ada ulasan</div>'}</div>`;
+  $('#rf').onchange = (e) => { st.from = e.target.value; route(); };
+  $('#rt').onchange = (e) => { st.to = e.target.value; route(); };
+  $$('[data-f]').forEach((b) => (b.onclick = () => { st.min = +b.dataset.f; route(); }));
+}
+
+// ================================================================ ANALITIK
+async function analytics(el) {
+  const st = analytics.st || (analytics.st = { from: dateAdd(todayStr(), -29), to: todayStr() });
+  const a = await api.get(`/api/admin/analytics?from=${st.from}&to=${st.to}`);
+  const Q = { star: ['⭐ Bintang', 'Laris & untung besar — pertahankan, taruh paling atas', 'badge-ok'], plowhorse: ['🐴 Kuda Kerja', 'Laris tapi margin tipis — naikkan harga sedikit / kurangi HPP', 'badge-info'],
+    puzzle: ['🧩 Teka-teki', 'Untung besar tapi jarang dipesan — promosikan / jadikan rekomendasi', 'badge-warn'], dog: ['🐶 Lemah', 'Jarang laku & margin kecil — pertimbangkan hapus / ganti', 'badge-bad'] };
+  const DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  const hours = [...Array(17)].map((_, i) => i + 6);
+  const hm = {}; a.heat.forEach((h) => { hm[h.dow + '-' + h.hour] = h; });
+  const hmax = Math.max(1, ...a.heat.map((h) => h.total));
+  const SRC = { pos: '🧾 Kasir', self: '📱 QR online', kiosk: '🖥 Kiosk' };
+  const CH = { dine_in: 'Dine-in', take_away: 'Takeaway', delivery: 'Delivery', gofood: 'GoFood', grabfood: 'GrabFood', shopeefood: 'ShopeeFood' };
+  const srcMax = Math.max(1, ...a.sources.map((x) => x.total));
+  el.innerHTML = head('Analitik Bisnis') + `
+    <div class="row wrap" style="margin-bottom:14px"><input type="date" class="input" id="af" value="${st.from}" style="width:auto"><span class="muted">s/d</span><input type="date" class="input" id="at" value="${st.to}" style="width:auto"></div>
+    <div class="kpis">
+      <div class="card kpi"><div class="l">⏱ Rata-rata waktu masak</div><div class="v">${a.kitchen.avg} mnt</div><div class="d muted">median ${a.kitchen.p50} · 90% ≤ ${a.kitchen.p90} mnt</div></div>
+      <div class="card kpi"><div class="l">🐢 Pesanan > 15 menit</div><div class="v ${a.kitchen.late ? 'down' : ''}">${a.kitchen.late}</div><div class="d muted">dari ${a.kitchen.count} pesanan</div></div>
+      <div class="card kpi"><div class="l">👥 Pelanggan teridentifikasi</div><div class="v">${a.customers.unique}</div><div class="d muted">${a.customers.new} baru · ${a.customers.returning} kembali</div></div>
+      <div class="card kpi"><div class="l">🔁 Repeat rate</div><div class="v">${a.customers.repeat_rate}%</div><div class="d muted">pelanggan yang order > 1x</div></div>
+      <div class="card kpi"><div class="l">⭐ Rating</div><div class="v">${a.rating.avg || '-'}</div><div class="d muted">${a.rating.n} ulasan</div></div>
+    </div>
+    <div class="card card-pad" style="margin-bottom:12px"><h3>🔥 Peta jam sibuk (penjualan per hari & jam)</h3><div class="tbl-wrap"><table class="heat"><thead><tr><th></th>${hours.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>
+      ${[1, 2, 3, 4, 5, 6, 0].map((d) => `<tr><th>${DAYS[d]}</th>${hours.map((h) => { const c = hm[d + '-' + h]; const v = c ? c.total / hmax : 0; return `<td title="${DAYS[d]} ${h}:00 · ${c ? rp(c.total) + ' · ' + c.n + ' trx' : 'sepi'}" style="background:${v ? `color-mix(in srgb, var(--brand) ${Math.round(15 + v * 85)}%, var(--card))` : 'var(--line-2)'}"></td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="muted small" style="margin-top:6px">Makin gelap = makin ramai. Pakai untuk atur jadwal staf & jam happy hour di jam sepi.</div></div>
+    <div class="card card-pad" style="margin-bottom:12px"><h3>🍽 Menu Engineering</h3><p class="muted small" style="margin-top:-8px">Popularitas vs untung per porsi (garis: ${a.menu.pop_line} porsi · margin ${rp(a.menu.margin_line)}/porsi)</p>
+      <div class="quad">${Object.entries(Q).map(([k, [t, d, c]]) => { const it = a.menu.items.filter((x) => x.class === k); return `<div class="qd"><div class="row between"><b>${t}</b><span class="badge ${c}">${it.length}</span></div><div class="muted small" style="margin:2px 0 8px">${d}</div>${it.slice(0, 6).map((x) => `<div class="row between small" style="padding:3px 0"><span class="ellipsis">${esc(x.name)}</span><span class="muted">${x.qty}× · ${x.margin_pct}%</span></div>`).join('') || '<div class="muted small">-</div>'}</div>`; }).join('')}</div></div>
+    <div class="cards2"><div class="card card-pad"><h3>🐢 Menu paling lama dimasak</h3>${a.kitchen.slowest.map((x) => `<div class="hbar"><div class="t ellipsis">${esc(x.name)}</div><div class="track"><div class="fill" style="width:${Math.min(100, (x.avg / Math.max(1, a.kitchen.slowest[0].avg)) * 100)}%;background:${x.avg > 15 ? 'var(--bad)' : 'var(--brand)'}"></div></div><div class="v">${x.avg} mnt</div></div>`).join('') || '<div class="muted small">Belum ada data</div>'}</div>
+      <div class="card card-pad"><h3>📥 Sumber pesanan</h3>${a.sources.map((x) => `<div class="hbar"><div class="t ellipsis">${SRC[x.source] || x.source} · ${CH[x.channel] || x.channel}</div><div class="track"><div class="fill" style="width:${(x.total / srcMax) * 100}%"></div></div><div class="v">${rp(x.total)}</div></div>`).join('') || '<div class="muted small">-</div>'}</div></div>
+    <div class="card card-pad"><h3>🏆 Pelanggan terbaik</h3><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nama</th><th>No. HP</th><th class="num">Order</th><th class="num">Total</th></tr></thead><tbody>
+      ${a.customers.top.map((c) => `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.p)}</td><td class="num">${c.n}</td><td class="num"><b>${rp(c.total)}</b></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Isi no. HP pelanggan saat transaksi agar bisa dianalisis</td></tr>'}</tbody></table></div></div>`;
+  $('#af').onchange = (e) => { st.from = e.target.value; route(); };
+  $('#at').onchange = (e) => { st.to = e.target.value; route(); };
 }

@@ -150,6 +150,7 @@ function pinLogin(root, { title = 'Masuk', subtitle = 'Masukkan PIN staf Anda', 
       <div class="pin-err"></div>
       <div class="pin-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '⌫'].map((k) => `<button class="pin-key" data-k="${k}">${k}</button>`).join('')}</div>
       <button class="btn btn-primary btn-lg btn-block" id="pin-go" style="margin-top:14px">Masuk</button>
+      <button class="btn btn-ghost btn-block" id="pin-att" style="margin-top:6px">⏱ Absen masuk / pulang</button>
       <div class="muted small" style="margin-top:14px"><a href="/">← Kembali ke beranda</a></div>
     </div></div>`;
   const dots = $$('.pin-dots i', root); const errEl = $('.pin-err', root);
@@ -172,6 +173,18 @@ function pinLogin(root, { title = 'Masuk', subtitle = 'Masukkan PIN staf Anda', 
   };
   $$('.pin-key', root).forEach((b) => (b.onclick = () => press(b.dataset.k)));
   $('#pin-go', root).onclick = submit;
+  $('#pin-att', root).onclick = async () => {
+    if (pin.length < 4) { errEl.textContent = 'Ketik PIN dulu, lalu tekan Absen'; return; }
+    try {
+      const r = await api.post('/api/attendance/clock', { pin });
+      const jam = fmtTime(r.status === 'in' ? r.clock_in : r.clock_out);
+      openModal({ body: `<div class="center" style="padding:20px 0 6px"><div style="font-size:54px">${r.status === 'in' ? '👋' : '🏠'}</div>
+        <h2>${r.status === 'in' ? 'Selamat bekerja' : 'Terima kasih'}, ${esc(r.name)}!</h2>
+        <div class="muted" style="margin-top:6px">${r.status === 'in' ? 'Absen masuk' : 'Absen pulang'} tercatat pukul <b>${jam}</b>${r.status === 'out' ? ` · kerja ${Math.floor(r.minutes / 60)} jam ${r.minutes % 60} mnt` : ''}</div></div>`,
+        foot: '<button class="btn btn-primary btn-block" data-close>OK</button>' });
+      haptic(30); pin = ''; draw();
+    } catch (e) { errEl.textContent = e.message; pin = ''; draw(); }
+  };
   const onKey = (e) => {
     if (!document.body.contains(root.querySelector('.pin-screen'))) return document.removeEventListener('keydown', onKey);
     if (/^\d$/.test(e.key)) press(e.key); else if (e.key === 'Backspace') press('⌫'); else if (e.key === 'Enter') submit();
@@ -466,3 +479,24 @@ async function printReceipt(o, settings, opts = {}) {
   }
   printHTML(receiptHTML(o, settings, opts));
 }
+
+// ================================================================ MODE GELAP (per perangkat)
+const THEME_KEY = 'effixia_theme';
+function applySavedTheme() {
+  const t = lsGet(THEME_KEY, 'light');
+  const dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  if (!document.documentElement.dataset.forceDark) document.documentElement.classList.toggle('dark', dark);
+  const mc = document.querySelector('meta[name="theme-color"]'); if (mc && dark) mc.setAttribute('content', '#121019');
+  return t;
+}
+if (document.documentElement.classList.contains('dark')) document.documentElement.dataset.forceDark = '1'; // KDS & layar TV selalu gelap
+applySavedTheme();
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applySavedTheme);
+function cycleTheme() {
+  const order = ['light', 'dark', 'auto'];
+  const next = order[(order.indexOf(lsGet(THEME_KEY, 'light')) + 1) % order.length];
+  lsSet(THEME_KEY, next); applySavedTheme();
+  toast({ light: '☀️ Mode terang', dark: '🌙 Mode gelap', auto: '🌓 Ikuti pengaturan HP' }[next]);
+  return next;
+}
+const themeLabel = () => ({ light: '☀️ Terang', dark: '🌙 Gelap', auto: '🌓 Otomatis' }[lsGet(THEME_KEY, 'light')]);
