@@ -1041,6 +1041,7 @@ function openUserMenu() {
         ${canInstall() ? '<button class="btn btn-block" id="um-install">📲 Install aplikasi Kasir</button>' : ''}
         <button class="btn btn-block" id="um-cash">💸 Kas masuk / keluar</button>
         <a class="btn btn-block" href="/display/?t=${TERMINAL}" target="_blank">🖥 Layar Pelanggan (terminal ${esc(TERMINAL)})</a>
+        <button class="btn btn-block" id="um-acc">👤 Akun saya (PIN & perangkat)</button>
         <button class="btn btn-block" id="um-theme">🌓 Tema: ${themeLabel()}</button>
         <button class="btn btn-block" id="um-full">⛶ Layar penuh</button>
         <button class="btn btn-block btn-bad" id="um-out">Keluar</button>
@@ -1049,6 +1050,7 @@ function openUserMenu() {
       $('#um-push', el).onclick = () => staffPushFlow();
       if ($('#um-install', el)) $('#um-install', el).onclick = () => doInstall('Kasir');
       $('#um-cash', el).onclick = openCashMove;
+      $('#um-acc', el).onclick = openAccount;
       $('#um-theme', el).onclick = (e) => { cycleTheme(); e.target.textContent = '🌓 Tema: ' + themeLabel(); };
       $('#um-full', el).onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.());
       $('#um-out', el).onclick = async () => { await api.post('/api/auth/logout').catch(() => { }); Auth.token = null; location.reload(); };

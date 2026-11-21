@@ -119,11 +119,13 @@ function me() {
     <div class="col" style="margin-top:12px">
       <button class="btn btn-lg btn-block" id="push">🔔 Notifikasi pesanan online & panggilan</button>
       ${canInstall() ? '<button class="btn btn-lg btn-block" id="inst">📲 Install aplikasi Owner</button>' : ''}
+      <button class="btn btn-lg btn-block" id="acc">👤 Akun saya (PIN & perangkat)</button>
       <button class="btn btn-lg btn-block" id="theme">🌓 Tema: ${themeLabel()}</button>
       <a class="btn btn-lg btn-block" href="/admin/">⚙️ Back Office lengkap</a>
       <a class="btn btn-lg btn-block" href="/waiter/">🙋 Aplikasi Pelayan</a>
       <button class="btn btn-lg btn-block btn-bad" id="out">Keluar</button></div>`;
   $('#push').onclick = staffPushFlow;
+  $('#acc').onclick = openAccount;
   $('#theme').onclick = (e) => { cycleTheme(); e.target.textContent = '🌓 Tema: ' + themeLabel(); };
   if ($('#inst')) $('#inst').onclick = () => doInstall('Owner');
   $('#out').onclick = async () => { await api.post('/api/auth/logout').catch(() => { }); Auth.token = null; location.reload(); };

@@ -103,7 +103,7 @@ addCol('orders', 'promo_discount', 'INTEGER DEFAULT 0'); addCol('orders', 'promo
 addCol('orders', 'points_redeemed', 'INTEGER DEFAULT 0'); addCol('orders', 'points_discount', 'INTEGER DEFAULT 0'); addCol('orders', 'points_earned', 'INTEGER DEFAULT 0');
 addCol('order_items', 'category_id', 'INTEGER');
 addCol('order_items', 'disc_pct', 'INTEGER DEFAULT 0'); addCol('order_items', 'orig_price', 'INTEGER'); addCol('order_items', 'custom', 'INTEGER DEFAULT 0');
-addCol('orders', 'channel', "TEXT DEFAULT ''"); addCol('customers', 'balance', 'INTEGER DEFAULT 0'); addCol('sessions', 'last_seen', 'TEXT');
+addCol('orders', 'channel', "TEXT DEFAULT ''"); addCol('customers', 'balance', 'INTEGER DEFAULT 0'); addCol('sessions', 'last_seen', 'TEXT'); addCol('sessions', 'ua', "TEXT DEFAULT ''"); addCol('sessions', 'ip', "TEXT DEFAULT ''");
 addCol('products', 'name_en', "TEXT DEFAULT ''"); addCol('products', 'description_en', "TEXT DEFAULT ''");
 addCol('categories', 'name_en', "TEXT DEFAULT ''"); addCol('categories', 'days', "TEXT DEFAULT '[]'");
 addCol('categories', 'start_time', "TEXT DEFAULT ''"); addCol('categories', 'end_time', "TEXT DEFAULT ''");
@@ -676,9 +676,10 @@ function authStaff(req) {
   if (!s.last_seen || Date.now() - new Date(s.last_seen.replace(' ', 'T')).getTime() > 600000) run('UPDATE sessions SET last_seen = ? WHERE token = ?', nowStr(), token);
   return { id: s.id, name: s.name, role: s.role, token };
 }
-function createSession(staffId) {
+function createSession(staffId, req) {
   const token = randToken();
-  run('INSERT INTO sessions (token, staff_id, created_at) VALUES (?,?,?)', token, staffId, nowStr());
+  run('INSERT INTO sessions (token, staff_id, created_at, last_seen, ua, ip) VALUES (?,?,?,?,?,?)', token, staffId, nowStr(), nowStr(),
+    str(req?.headers?.['user-agent'], 200), req ? str(clientIp(req), 60) : '');
   return token;
 }
 const SESSION_DAYS = Math.max(1, Number(process.env.SESSION_DAYS) || 30);
@@ -686,10 +687,10 @@ const ROLE_LABEL = { owner: 'Pemilik', admin: 'Manajer', cashier: 'Kasir', kitch
 
 // ============================================================ ROUTER
 const routes = [];
-function route(method, pattern, roles, handler) {
+function route(method, pattern, roles, handler, opts = {}) {
   const keys = [];
   const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
-  routes.push({ method, re, keys, roles, handler });
+  routes.push({ method, re, keys, roles, handler, maxBody: opts.maxBody || 6 * 1024 * 1024 });
 }
 const MGR = ['owner', 'admin'];
 const STAFF = 'staff';
@@ -723,7 +724,7 @@ route('POST', '/api/setup', null, ({ body, req }) => {
     } else {
       for (let i = 1; i <= 6; i++) run('INSERT INTO dining_tables (name, area, seats, token) VALUES (?,?,?,?)', `Meja ${i}`, 'Indoor', 4, randCode(10));
     }
-    return createSession(Number(r.lastInsertRowid));
+    return createSession(Number(r.lastInsertRowid), req);
   });
   return { token };
 });
@@ -733,9 +734,13 @@ route('POST', '/api/auth/login', null, ({ body, req }) => {
   if (Date.now() - f.t > 5 * 60000) { f.n = 0; f.t = Date.now(); }
   if (f.n >= 10) throw err(429, 'Terlalu banyak percobaan. Coba lagi 5 menit lagi.');
   const s = one('SELECT * FROM staff WHERE pin_hash = ? AND active = 1', hashPin(str(body.pin, 6)));
-  if (!s) { f.n++; loginFails.set(ip, f); throw err(401, 'PIN salah'); }
+  if (!s) {
+    f.n++; loginFails.set(ip, f);
+    if (f.n === 5 || f.n === 10) run('INSERT INTO audit_log (action, amount, detail, created_at) VALUES (?,?,?,?)', 'login_failed', f.n, `${f.n}x PIN salah dari IP ${ip}`, nowStr());
+    throw err(401, 'PIN salah');
+  }
   loginFails.delete(ip);
-  return { token: createSession(s.id), staff: { id: s.id, name: s.name, role: s.role, role_label: ROLE_LABEL[s.role] } };
+  return { token: createSession(s.id, req), staff: { id: s.id, name: s.name, role: s.role, role_label: ROLE_LABEL[s.role] } };
 });
 route('GET', '/api/auth/me', STAFF, ({ staff }) => ({ ...staff, role_label: ROLE_LABEL[staff.role] }));
 route('POST', '/api/auth/logout', STAFF, ({ staff }) => { run('DELETE FROM sessions WHERE token = ?', staff.token); return { ok: true }; });
@@ -1173,8 +1178,106 @@ route('GET', '/api/info', null, ({ req }) => ({ base: baseUrl(req), lan: lanIPs(
 route('GET', '/api/health', null, () => ({ ok: true, version: APP_VERSION, uptime: Math.round(process.uptime()), setup_done: S().setup_done === '1' }));
 
 // ============================================================ MODUL FITUR (inventori, promo, waitlist, printer, kas, audit, backup)
+// ---------- akun saya: ganti PIN & perangkat yang login
+route('GET', '/api/auth/sessions', STAFF, ({ staff }) => all('SELECT token, created_at, last_seen, ua, ip FROM sessions WHERE staff_id = ? ORDER BY last_seen DESC', staff.id)
+  .map((x) => ({ id: crypto.createHash('sha256').update(x.token).digest('hex').slice(0, 12), current: x.token === staff.token, created_at: x.created_at, last_seen: x.last_seen, ua: x.ua, ip: x.ip })));
+route('POST', '/api/auth/sessions/revoke', STAFF, ({ body, staff }) => {
+  const list = all('SELECT token FROM sessions WHERE staff_id = ?', staff.id);
+  let n = 0;
+  for (const x of list) {
+    const id = crypto.createHash('sha256').update(x.token).digest('hex').slice(0, 12);
+    if (x.token !== staff.token && (body.all || id === body.id)) { run('DELETE FROM sessions WHERE token = ?', x.token); n++; }
+  }
+  audit('logout_devices', { staff, detail: `${n} perangkat dikeluarkan` });
+  return { revoked: n };
+});
+route('POST', '/api/auth/pin', STAFF, ({ body, staff, req }) => {
+  const s = one('SELECT * FROM staff WHERE id = ?', staff.id);
+  if (s.pin_hash !== hashPin(str(body.old_pin, 6))) throw err(400, 'PIN lama salah');
+  const np = str(body.new_pin, 6);
+  if (!/^\d{4,6}$/.test(np)) throw err(400, 'PIN baru harus 4–6 digit angka');
+  if (['1111', '2222', '0000', '1234', '123456'].includes(np)) throw err(400, 'PIN terlalu mudah ditebak');
+  const ex = one('SELECT id FROM staff WHERE pin_hash = ? AND active = 1 AND id != ?', hashPin(np), s.id);
+  if (ex) throw err(400, 'PIN sudah dipakai staf lain, pilih yang lain');
+  run('UPDATE staff SET pin_hash = ? WHERE id = ?', hashPin(np), s.id);
+  run('DELETE FROM sessions WHERE staff_id = ? AND token != ?', s.id, staff.token); // keluarkan perangkat lain
+  audit('pin_change', { staff, detail: 'PIN diganti · perangkat lain dikeluarkan' });
+  return { ok: true };
+});
+route('POST', '/api/admin/staff/:id/logout-all', MGR, ({ params, staff }) => {
+  const r = run('DELETE FROM sessions WHERE staff_id = ?', int(params.id));
+  audit('logout_devices', { staff, detail: `Staf #${int(params.id)}: ${r.changes} perangkat dikeluarkan` });
+  return { revoked: r.changes };
+});
+route('GET', '/api/admin/system', MGR, ({ req }) => {
+  const size = (f) => { try { return fs.statSync(f).size; } catch { return 0; } };
+  const dirSize = (d) => { try { return fs.readdirSync(d).reduce((a, f) => a + size(path.join(d, f)), 0); } catch { return 0; } };
+  const bdir = path.join(DATA_DIR, 'backups');
+  const backups = (() => { try { return fs.readdirSync(bdir).filter((f) => f.endsWith('.db')).sort(); } catch { return []; } })();
+  const counts = Object.fromEntries(['orders', 'order_items', 'products', 'customers', 'staff', 'audit_log'].map((t) => [t, one(`SELECT COUNT(*) n FROM ${t}`).n]));
+  return {
+    version: APP_VERSION, node: process.version, uptime: Math.round(process.uptime()), started_at: nowStr(new Date(Date.now() - process.uptime() * 1000)),
+    platform: process.env.RAILWAY_ENVIRONMENT ? 'Railway' : process.env.RENDER ? 'Render' : process.env.FLY_APP_NAME ? 'Fly.io' : BEHIND_PROXY ? 'Cloud / proxy' : 'Lokal (' + os.hostname() + ')',
+    https: reqProto(req) === 'https', base_url: baseUrl(req), data_dir: DATA_DIR,
+    db_size: size(DB_FILE), wal_size: size(DB_FILE + '-wal'), uploads_size: dirSize(UPLOAD_DIR), backups_size: dirSize(bdir),
+    backups: backups.length, last_backup: backups.length ? backups[backups.length - 1] : null, restore_pending: fs.existsSync(PENDING),
+    realtime_clients: sseClients.size, push: !!webpush, push_devices: one('SELECT COUNT(*) n FROM push_subs').n,
+    sessions: one('SELECT COUNT(*) n FROM sessions').n, memory_mb: Math.round(process.memoryUsage().rss / 1048576), counts,
+  };
+});
+route('POST', '/api/admin/backups/upload', MGR, ({ body, staff }) => {
+  if (staff.role !== 'owner') throw err(403, 'Hanya pemilik yang bisa memulihkan data');
+  const m = /^data:[^;]*;base64,(.+)$/s.exec(String(body.data || ''));
+  const buf = Buffer.from(m ? m[1] : String(body.data || ''), 'base64');
+  if (buf.length < 4096 || buf.subarray(0, 15).toString() !== 'SQLite format 3') throw err(400, 'File bukan backup Effixia (.db) yang valid');
+  const tmp = path.join(DATA_DIR, 'upload-check.db');
+  fs.writeFileSync(tmp, buf);
+  try {
+    const t = new DatabaseSync(tmp, { readOnly: true });
+    const ic = t.prepare('PRAGMA integrity_check').get();
+    const tables = new Set(t.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((x) => x.name));
+    const setup = tables.has('settings') ? t.prepare("SELECT value FROM settings WHERE key='store_name'").get()?.value : null;
+    const orders = tables.has('orders') ? t.prepare('SELECT COUNT(*) n FROM orders').get().n : 0;
+    t.close();
+    if (Object.values(ic)[0] !== 'ok') throw err(400, 'File backup rusak (integrity check gagal)');
+    if (!['settings', 'orders', 'products', 'staff'].every((x) => tables.has(x))) throw err(400, 'File ini bukan database Effixia');
+    hooks.backupNow?.('preupload');
+    fs.renameSync(tmp, PENDING);
+    audit('restore', { staff, detail: `Upload backup "${setup}" (${orders} pesanan, ${Math.round(buf.length / 1024)} KB) — menunggu restart` });
+    // di cloud: matikan proses agar platform menyalakan ulang & menerapkan restore
+    const auto = BEHIND_PROXY;
+    if (auto) setTimeout(() => { console.log('  ♻️  Restart untuk menerapkan restore…'); shutdown('RESTORE', 75); }, 1200);
+    return { ok: true, store_name: setup, orders, auto_restart: auto };
+  } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch { } throw e; }
+}, { maxBody: 80 * 1024 * 1024 });
+route('POST', '/api/admin/reset', MGR, ({ body, staff }) => {
+  if (staff.role !== 'owner') throw err(403, 'Hanya pemilik yang bisa menghapus data');
+  if (body.confirm !== 'HAPUS') throw err(400, 'Ketik HAPUS untuk konfirmasi');
+  const mode = body.mode === 'all' ? 'all' : 'transactions';
+  const name = hooks.backupNow?.('prereset');
+  const TX = ['order_items', 'orders', 'shifts', 'cash_moves', 'waitlist', 'reservations', 'reviews', 'balance_moves', 'attendance', 'stock_moves'];
+  const ALL = [...TX, 'recipes', 'promos', 'vouchers', 'customers', 'push_subs'];
+  tx(() => {
+    for (const t of mode === 'all' ? ALL : TX) run(`DELETE FROM ${t}`);
+    if (mode === 'all') {
+      run('UPDATE products SET active = 0'); run('DELETE FROM categories'); run('UPDATE ingredients SET active = 0');
+      run("UPDATE staff SET active = 0 WHERE role != 'owner' AND name IN ('Kasir Demo', 'Dapur Demo')");
+    } else {
+      run('UPDATE customers SET points = 0, visits = 0, total_spent = 0, balance = 0, last_visit = NULL');
+    }
+  });
+  audit('reset', { staff, detail: `Hapus ${mode === 'all' ? 'semua data demo' : 'semua transaksi'} · backup: ${name || '-'}` });
+  broadcast({ type: 'catalog' }); broadcast({ type: 'order' });
+  return { ok: true, backup: name };
+});
+
 require('./lib/features')({ db, q, one, all, run, tx, route, err, int, str, S, setSettings, broadcast, nowStr, localDate, randCode, randToken,
   hydrate, getOrder, audit, requireApproval, isMgrRole, currentShift, hashPin, pushToRoles, publicSettings, parseJSON, hooks, MGR, STAFF, DATA_DIR, baseUrl, clientIp });
+// backup otomatis setiap versi aplikasi berubah (sebelum skema/perilaku baru dipakai)
+if (S().setup_done === '1' && S().app_version !== APP_VERSION) {
+  try { const n = hooks.backupNow?.('preupdate'); if (n) console.log(`  💾 Backup sebelum update ${S().app_version || 'lama'} → ${APP_VERSION}: ${n}`); } catch (e) { console.error('[backup]', e.message); }
+  setSettings({ app_version: APP_VERSION });
+} else if (S().setup_done !== '1') setSettings({ app_version: APP_VERSION });
 require('./lib/features2')({ db, one, all, run, tx, route, err, int, str, S, setSettings, broadcast, nowStr, localDate, randCode, randToken,
   hydrate, getOrder, audit, requireApproval, isMgrRole, currentShift, hashPin, pushToRoles, parseJSON, emitOrder, recalcWithInput, MGR, STAFF, clientIp });
 
@@ -1244,6 +1347,8 @@ const handler = async (req, res) => {
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self'; worker-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'");
+  if (reqProto(req) === 'https' && BEHIND_PROXY) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
   const mm = /^\/manifest\/(\w+)\.webmanifest$/.exec(p);
@@ -1282,7 +1387,7 @@ const handler = async (req, res) => {
     let body = {};
     if (req.method === 'POST' || req.method === 'PUT') {
       const chunks = []; let size = 0;
-      for await (const c of req) { size += c.length; if (size > 6 * 1024 * 1024) throw err(413, 'Data terlalu besar'); chunks.push(c); }
+      for await (const c of req) { size += c.length; if (size > r.maxBody) throw err(413, 'Data terlalu besar'); chunks.push(c); }
       const raw = Buffer.concat(chunks).toString('utf8');
       if (raw) { try { body = JSON.parse(raw); } catch { throw err(400, 'JSON tidak valid'); } }
       if (typeof body !== 'object' || body === null) body = {};
@@ -1323,13 +1428,13 @@ server.listen(PORT, '0.0.0.0', () => {
 
 // ---- berhenti dengan aman (deploy ulang / restart): tutup koneksi & simpan database
 let shuttingDown = false;
-function shutdown(sig) {
+function shutdown(sig, code = 0) {
   if (shuttingDown) return; shuttingDown = true;
   console.log(`\n  ⏻ ${sig}: menutup server…`);
   for (const r of sseClients) { try { r.end(); } catch { } }
   server.close(); httpsServer?.close();
   try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); db.close(); } catch (e) { console.error(e.message); }
-  setTimeout(() => process.exit(0), 300).unref();
+  setTimeout(() => process.exit(code), 300).unref();
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));

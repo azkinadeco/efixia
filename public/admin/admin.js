@@ -10,7 +10,7 @@ const pct = (a, b) => (b ? Math.round(((a - b) / b) * 100) : a ? 100 : 0);
 const PAGES = [
   ['dashboard', '📊', 'Dashboard'], ['sep', 'Katalog'], ['products', '🍔', 'Produk'], ['categories', '🗂️', 'Kategori'], ['vouchers', '🏷️', 'Voucher'], ['promos', '🎁', 'Promo Otomatis'], ['inventory', '📦', 'Bahan & Stok'],
   ['sep', 'Operasional'], ['tables', '🪑', 'Meja & QR Order'], ['staff', '👥', 'Staf & Akses'], ['customers', '⭐', 'Pelanggan'], ['attendance', '⏱', 'Absensi Staf'],
-  ['sep', 'Analitik'], ['reports', '📈', 'Laporan'], ['analytics', '🧠', 'Analitik'], ['reviews', '💬', 'Ulasan'], ['audit', '🛡️', 'Log Aktivitas'], ['sep', 'Sistem'], ['settings', '⚙️', 'Pengaturan'], ['backup', '💾', 'Backup & Data'],
+  ['sep', 'Analitik'], ['reports', '📈', 'Laporan'], ['analytics', '🧠', 'Analitik'], ['reviews', '💬', 'Ulasan'], ['audit', '🛡️', 'Log Aktivitas'], ['sep', 'Sistem'], ['settings', '⚙️', 'Pengaturan'], ['backup', '💾', 'Backup & Data'], ['system', '🖥', 'Status Sistem'],
 ];
 
 boot();
@@ -42,12 +42,14 @@ function shell() {
       <div class="sep">Aplikasi</div>
       <a class="nav" href="/pos/">🧾 Buka Kasir</a><a class="nav" href="/kitchen/" target="_blank">👨‍🍳 Layar Dapur</a><a class="nav" href="/queue/" target="_blank">📺 Layar Antrian</a>
       <a class="nav" href="/owner/">📈 App Owner (HP)</a><a class="nav" href="/waiter/">🙋 App Pelayan (HP)</a>
+      <a class="nav" href="#" id="acc-tg">👤 Akun saya</a>
       <a class="nav" href="#" id="theme-tg">🌓 Tema: <span id="theme-l"></span></a>
       <a class="nav" href="#" id="logout" style="color:var(--bad)">⏻ Keluar (${esc(A.staff.name)})</a>
     </aside>
     <main class="main" id="main"></main>
   </div>`;
   $('#theme-l').textContent = themeLabel();
+  $('#acc-tg').onclick = (e) => { e.preventDefault(); openAccount(); };
   $('#theme-tg').onclick = (e) => { e.preventDefault(); cycleTheme(); $('#theme-l').textContent = themeLabel(); };
   $('#logout').onclick = async (e) => { e.preventDefault(); await api.post('/api/auth/logout').catch(() => { }); Auth.token = null; location.href = '/'; };
 }
@@ -55,7 +57,7 @@ function route() {
   const page = (location.hash.match(/^#\/(\w+)/) || [])[1] || 'dashboard';
   $$('.side a.nav').forEach((a) => a.classList.toggle('active', a.dataset.p === page));
   $('#side').classList.remove('open');
-  const fn = { dashboard, products, categories, vouchers, tables, staff, customers, reports, settings, promos, inventory, audit, backup, attendance, reviews, analytics }[page] || dashboard;
+  const fn = { dashboard, products, categories, vouchers, tables, staff, customers, reports, settings, promos, inventory, audit, backup, attendance, reviews, analytics, system }[page] || dashboard;
   $('#main').innerHTML = '<div class="empty"><div class="spinner" style="margin:auto"></div></div>';
   fn($('#main')).catch((e) => { $('#main').innerHTML = `<div class="empty"><div class="ico">⚠️</div>${esc(e.message)}</div>`; });
   scrollTo(0, 0);
@@ -324,8 +326,13 @@ async function staff(el) {
   el.innerHTML = head('Staf & Akses', '<button class="btn btn-primary" id="add">＋ Staf</button>') + `<div class="card tbl-wrap"><table class="tbl"><thead><tr><th>Nama</th><th>Peran</th><th>Akses</th><th></th></tr></thead><tbody>
     ${list.map((s) => `<tr><td><b>${esc(s.name)}</b>${s.id === A.staff.id ? ' <span class="badge badge-brand">Anda</span>' : ''}</td><td>${esc(s.role_label || s.role)}</td>
     <td class="small muted">${{ owner: 'Semua fitur + laporan + pengaturan', admin: 'Semua fitur + laporan', cashier: 'Kasir, pesanan, shift', waiter: 'Kasir (input pesanan)', kitchen: 'Layar dapur' }[s.role] || ''}</td>
-    <td style="text-align:right"><button class="btn btn-sm" data-ed="${s.id}">Edit</button> ${s.id !== A.staff.id ? `<button class="btn btn-sm btn-ghost" data-del="${s.id}">🗑</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
-    <p class="muted small" style="margin-top:12px">🔐 Setiap staf login dengan PIN unik 4–6 digit. Semua transaksi tercatat atas nama staf yang login.</p>`;
+    <td style="text-align:right;white-space:nowrap"><button class="btn btn-sm" data-ed="${s.id}">Edit</button> ${s.id !== A.staff.id ? `<button class="btn btn-sm btn-ghost" data-lo="${s.id}" title="Keluarkan dari semua perangkat">⏻</button> <button class="btn btn-sm btn-ghost" data-del="${s.id}">🗑</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+    <p class="muted small" style="margin-top:12px">🔐 Setiap staf login dengan PIN unik 4–6 digit. Semua transaksi tercatat atas nama staf yang login. Tombol ⏻ mengeluarkan staf dari semua perangkat (mis. HP hilang / staf berhenti).</p>`;
+  $$('[data-lo]').forEach((b) => (b.onclick = async () => {
+    const s = list.find((x) => x.id === +b.dataset.lo);
+    if (!(await confirmDialog(`Keluarkan <b>${esc(s.name)}</b> dari semua perangkat? Staf harus login ulang dengan PIN.`, { ok: 'Keluarkan', danger: true }))) return;
+    const r = await api.post(`/api/admin/staff/${s.id}/logout-all`); toast(`${r.revoked} perangkat dikeluarkan`, 'ok');
+  }));
   const edit = (s) => openModal({
     title: s ? 'Edit Staf' : 'Staf Baru',
     body: `<div class="col" style="gap:12px"><div class="field"><label>Nama</label><input class="input" id="s-name" value="${esc(s?.name || '')}" autofocus></div>
@@ -750,7 +757,7 @@ async function audit(el) {
 async function backup(el) {
   const list = await api.get('/api/admin/backups');
   const kb = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB');
-  el.innerHTML = head('Backup & Data', '<button class="btn btn-primary" id="bk">💾 Backup sekarang</button>') + `
+  el.innerHTML = head('Backup & Data', '<label class="btn">⬆ Upload backup<input type="file" accept=".db,application/octet-stream" id="bk-up" hidden></label><button class="btn btn-primary" id="bk">💾 Backup sekarang</button>') + `
     <div class="card form-sec"><h3>💾 Backup database</h3><p>Backup otomatis dibuat setiap hari (disimpan ${esc(A.settings.backup_keep || 14)} hari). Simpan juga salinan ke Google Drive / flashdisk secara berkala.</p>
       <div class="tbl-wrap">${list.length ? `<table class="tbl"><thead><tr><th>File</th><th>Waktu</th><th class="num">Ukuran</th><th></th></tr></thead><tbody>
       ${list.map((b) => `<tr><td><b class="small" style="font-family:monospace">${esc(b.name)}</b> ${/-manual\./.test(b.name) ? '<span class="badge badge-brand">manual</span>' : /pre-restore/.test(b.name) ? '<span class="badge badge-warn">sebelum restore</span>' : '<span class="badge">otomatis</span>'}</td><td class="small">${fmtDateTime(b.created_at)}</td><td class="num">${kb(b.size)}</td>
@@ -759,6 +766,19 @@ async function backup(el) {
       <div class="row wrap"><button class="btn" id="ex">⬇ Export produk</button><label class="btn btn-soft">⬆ Import CSV<input type="file" accept=".csv,text/csv" id="im" hidden></label><button class="btn btn-ghost" id="tpl">Unduh template</button></div>
       <div class="muted small" style="margin-top:8px">Kolom: <code>nama, kategori, harga, hpp, sku, station (kitchen/bar/none), deskripsi, emoji, lacak_stok (1/0), stok, tersedia (1/0)</code></div></div>`;
   const dlBlob = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); };
+  $('#bk-up').onchange = async (e) => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    if (!(await confirmDialog(`Pulihkan seluruh data dari <b>${esc(f.name)}</b> (${Math.round(f.size / 1024)} KB)?<br><br>Semua data di server ini akan <b>diganti</b> isi file tersebut. Backup data saat ini dibuat otomatis lebih dulu. Cocok untuk memindahkan data dari komputer lama ke server cloud.`, { title: '⬆ Upload & pulihkan backup', ok: 'Ya, pulihkan', danger: true }))) return;
+    const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
+    try {
+      toast('Mengunggah & memeriksa backup…');
+      const r = await api.post('/api/admin/backups/upload', { data });
+      openModal({ title: '✅ Backup valid', body: `<p>Data toko <b>${esc(r.store_name || '-')}</b> (${fmtNum(r.orders)} pesanan) siap dipulihkan.</p>
+        <p>${r.auto_restart ? 'Server sedang restart otomatis untuk menerapkan data… halaman akan dimuat ulang dalam beberapa detik.' : 'Restart server (<code>npm start</code>) untuk menerapkan data. Setelah itu login dengan PIN dari data lama.'}</p>`,
+        foot: '<button class="btn btn-primary" data-close>OK</button>' });
+      if (r.auto_restart) setTimeout(() => location.reload(), 9000);
+    } catch (x) { toast(x.message, 'bad'); }
+  };
   $('#bk').onclick = async () => { try { const r = await api.post('/api/admin/backups'); toast('Backup dibuat: ' + r.name, 'ok'); route(); } catch (e) { toast(e.message, 'bad'); } };
   $$('[data-dl]').forEach((b) => (b.onclick = async () => {
     const r = await fetch(`/api/admin/backups/${encodeURIComponent(b.dataset.dl)}/download`, { headers: { Authorization: 'Bearer ' + Auth.token } });
@@ -865,3 +885,37 @@ async function analytics(el) {
   let p = false;
   new MutationObserver(() => { if (p) return; p = true; requestAnimationFrame(() => { p = false; run(); }); }).observe(document.body, { childList: true, subtree: true });
 })();
+
+// ================================================================ STATUS SISTEM
+async function system(el) {
+  const s = await api.get('/api/admin/system');
+  const mb = (n) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB');
+  const up = (t) => (t > 86400 ? Math.floor(t / 86400) + ' hari ' : '') + Math.floor((t % 86400) / 3600) + ' jam ' + Math.floor((t % 3600) / 60) + ' mnt';
+  const row = (k, v, ok) => `<div class="row between" style="padding:9px 0;border-bottom:1px solid var(--line-2)"><span class="muted">${k}</span><b style="text-align:right">${ok === false ? '<span class="badge badge-warn">' + v + '</span>' : ok === true ? '<span class="badge badge-ok">' + v + '</span>' : v}</b></div>`;
+  el.innerHTML = head('Status Sistem', '<button class="btn" id="rf">↻ Muat ulang</button>') + `
+    <div class="cards2">
+      <div class="card card-pad"><h3>🖥 Server</h3>
+        ${row('Versi Effixia', esc(s.version))}${row('Berjalan di', esc(s.platform))}${row('Aktif sejak', esc(fmtDateTime(s.started_at)) + ' · ' + up(s.uptime))}
+        ${row('HTTPS', s.https ? 'Aktif' : 'Tidak (jaringan lokal)', s.https)}${row('Alamat publik', esc(s.base_url))}${row('Node.js', esc(s.node))}${row('Memori', s.memory_mb + ' MB')}</div>
+      <div class="card card-pad"><h3>💾 Data</h3>
+        ${row('Database', mb(s.db_size) + (s.wal_size ? ' (+' + mb(s.wal_size) + ' log)' : ''))}${row('Foto produk', mb(s.uploads_size))}${row('Backup', s.backups + ' file · ' + mb(s.backups_size))}
+        ${row('Backup terakhir', s.last_backup ? esc(s.last_backup.replace(/^effixia-|\.db$/g, '')) : 'Belum ada', !!s.last_backup)}${s.restore_pending ? row('Restore', 'Menunggu restart', false) : ''}
+        ${row('Lokasi data', '<code style="font-size:12px">' + esc(s.data_dir) + '</code>')}
+        ${row('Isi', `${fmtNum(s.counts.orders)} pesanan · ${fmtNum(s.counts.products)} produk · ${fmtNum(s.counts.customers)} pelanggan`)}</div>
+    </div>
+    <div class="cards2">
+      <div class="card card-pad"><h3>📡 Koneksi</h3>
+        ${row('Perangkat terhubung realtime', s.realtime_clients)}${row('Sesi login aktif', s.sessions)}${row('Push notification', s.push ? s.push_devices + ' perangkat' : 'Tidak aktif', s.push)}</div>
+      <div class="card card-pad" style="border-color:color-mix(in srgb, var(--bad) 35%, var(--line))"><h3>🗑 Hapus data uji coba</h3>
+        <p class="muted small" style="margin-top:-6px">Sebelum toko dibuka, hapus transaksi percobaan atau seluruh menu contoh. Backup otomatis dibuat dulu, jadi bisa dipulihkan.</p>
+        <div class="col"><button class="btn" data-reset="transactions">Hapus semua transaksi & riwayat</button>
+        <button class="btn" data-reset="all" style="color:var(--bad)">Hapus semua data demo (menu, pelanggan, promo, transaksi)</button></div></div>
+    </div>`;
+  $('#rf').onclick = () => route();
+  $$('[data-reset]').forEach((b) => (b.onclick = async () => {
+    const all = b.dataset.reset === 'all';
+    const v = await confirmDialog(`${all ? 'Menu, kategori, bahan, promo, voucher, pelanggan <b>dan</b> semua transaksi akan dihapus. Pengaturan toko, meja & akun pemilik tetap.' : 'Semua pesanan, shift, kas, waiting list, reservasi, ulasan & absensi akan dihapus. Menu & pengaturan tetap.'}<br><br>Ketik <b>HAPUS</b> untuk melanjutkan.`, { title: '🗑 Hapus data', ok: 'Hapus permanen', danger: true, input: 'HAPUS' });
+    if (v === false) return;
+    try { const r = await api.post('/api/admin/reset', { mode: all ? 'all' : 'transactions', confirm: v }); toast('Data dihapus · backup: ' + (r.backup || '-'), 'ok'); route(); } catch (e) { toast(e.message, 'bad'); }
+  }));
+}

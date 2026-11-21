@@ -93,13 +93,17 @@ const optText = (opts) => (opts || []).map((o) => o.choice).join(', ');
 
 // ---------------------------------------------------------------- Realtime
 function connectEvents(handler, onStatus) {
-  let es = null; let retry; let stopped = false;
+  let es = null; let retry; let stopped = false; let poll = null;
+  // cadangan: bila koneksi realtime gagal (jaringan/proxy memblokir), muat ulang data tiap 15 detik
+  const startPoll = () => { if (!poll && !stopped) poll = setInterval(() => { if (!document.hidden) handler({ type: 'order', synthetic: true }); }, 15000); };
+  const stopPoll = () => { clearInterval(poll); poll = null; };
+  const watchdog = setTimeout(() => { if (!es || es.readyState !== 1) startPoll(); }, 8000);
   const open = () => {
     if (stopped || es) return;
     es = new EventSource('/api/events');
-    es.onopen = () => onStatus?.(true);
+    es.onopen = () => { stopPoll(); clearTimeout(watchdog); onStatus?.(true); };
     es.onmessage = (e) => { try { handler(JSON.parse(e.data)); } catch (x) { console.error(x); } };
-    es.onerror = () => { onStatus?.(false); close(); clearTimeout(retry); retry = setTimeout(open, 2500); };
+    es.onerror = () => { onStatus?.(false); close(); startPoll(); clearTimeout(retry); retry = setTimeout(open, 2500); };
   };
   const close = () => { if (es) { es.close(); es = null; } };
   // Tutup koneksi saat halaman ditinggalkan. Tanpa ini, tiap pindah halaman menyisakan 1 koneksi
@@ -114,7 +118,7 @@ function connectEvents(handler, onStatus) {
     else if (hiddenAt && Date.now() - hiddenAt > 60000) handler({ type: 'resync' });
   });
   open();
-  return () => { stopped = true; clearTimeout(retry); close(); };
+  return () => { stopped = true; clearTimeout(retry); stopPoll(); close(); };
 }
 
 // ---------------------------------------------------------------- Sound
@@ -519,3 +523,55 @@ window.addEventListener('effixia:noapi', () => {
     <button class="btn btn-primary btn-block" onclick="location.reload()">Coba lagi</button></div>`;
   document.body.appendChild(el);
 });
+
+// ================================================================ VERSI BARU TERSEDIA
+(function versionWatch() {
+  let bootVer = null;
+  const unattended = /^\/(kiosk|display|queue)\//.test(location.pathname); // layar tanpa operator: muat ulang otomatis
+  async function check() {
+    let h; try { const r = await fetch('/api/health', { cache: 'no-store' }); if (!r.ok) return; h = await r.json(); } catch { return; }
+    if (!bootVer) { bootVer = h.version; return; }
+    if (h.version === bootVer || document.getElementById('upd-banner')) return;
+    const reload = () => { try { swReg?.waiting?.postMessage('skip-waiting'); } catch { } location.reload(); };
+    if (unattended) { if (!document.querySelector('.modal-backdrop')) reload(); return; }
+    const b = document.createElement('div'); b.id = 'upd-banner'; b.className = 'upd-banner';
+    b.innerHTML = `<span>✨ Versi baru Effixia (${esc(h.version)}) tersedia</span><button class="btn btn-sm btn-primary">Muat ulang</button><button class="btn btn-sm btn-ghost btn-icon" aria-label="Tutup">✕</button>`;
+    b.querySelector('.btn-primary').onclick = reload; b.querySelector('.btn-ghost').onclick = () => b.remove();
+    document.body.appendChild(b);
+  }
+  check(); setInterval(check, 5 * 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+})();
+
+// ================================================================ AKUN SAYA: ganti PIN & perangkat
+function deviceName(ua) {
+  ua = ua || '';
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : 'Perangkat';
+  const br = /Edg\//.test(ua) ? 'Edge' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : '';
+  return br ? `${br} · ${os}` : os;
+}
+async function openAccount() {
+  const sess = await api.get('/api/auth/sessions').catch(() => []);
+  const m = openModal({
+    title: '👤 Akun saya', size: 'wide',
+    body: `<div class="row" style="gap:12px;margin-bottom:14px"><div class="avatar" style="width:46px;height:46px;font-size:17px">${esc((Auth.staff?.name || '?').slice(0, 2).toUpperCase())}</div>
+        <div><b style="font-size:16px">${esc(Auth.staff?.name || '')}</b><div class="muted small">${esc(Auth.staff?.role_label || Auth.staff?.role || '')}</div></div></div>
+      <div class="card card-pad" style="margin-bottom:12px"><b>🔐 Ganti PIN</b>
+        <div class="grid-2" style="margin-top:10px"><div class="field"><label>PIN lama</label><input class="input" id="ac-old" type="password" inputmode="numeric" maxlength="6" autocomplete="current-password"></div>
+        <div class="field"><label>PIN baru (4–6 digit)</label><input class="input" id="ac-new" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password"></div></div>
+        <button class="btn btn-primary btn-sm" id="ac-pin" style="margin-top:10px">Simpan PIN baru</button>
+        <div class="muted small" style="margin-top:6px">Setelah ganti PIN, perangkat lain otomatis keluar.</div></div>
+      <div class="card card-pad"><div class="row between"><b>📱 Perangkat yang sedang login (${sess.length})</b>${sess.length > 1 ? '<button class="btn btn-sm" id="ac-all">Keluarkan semua lainnya</button>' : ''}</div>
+        <div style="margin-top:8px">${sess.map((s) => `<div class="row between" style="padding:9px 0;border-bottom:1px solid var(--line-2)"><div><b>${esc(deviceName(s.ua))}</b>${s.current ? ' <span class="badge badge-ok">perangkat ini</span>' : ''}
+          <div class="muted small">aktif ${esc(fmtDateTime(s.last_seen || s.created_at))}${s.ip ? ' · ' + esc(s.ip) : ''}</div></div>${s.current ? '' : `<button class="btn btn-sm btn-ghost" data-rv="${esc(s.id)}" style="color:var(--bad)">Keluarkan</button>`}</div>`).join('')}</div></div>`,
+    onMount: (el) => {
+      $('#ac-pin', el).onclick = async () => {
+        try { await api.post('/api/auth/pin', { old_pin: $('#ac-old', el).value, new_pin: $('#ac-new', el).value }); toast('PIN diganti ✓', 'ok'); m.close(); }
+        catch (e) { toast(e.message, 'bad'); }
+      };
+      const revoke = async (body) => { try { const r = await api.post('/api/auth/sessions/revoke', body); toast(`${r.revoked} perangkat dikeluarkan`, 'ok'); m.close(); openAccount(); } catch (e) { toast(e.message, 'bad'); } };
+      if ($('#ac-all', el)) $('#ac-all', el).onclick = () => revoke({ all: true });
+      $$('[data-rv]', el).forEach((b) => (b.onclick = () => revoke({ id: b.dataset.rv })));
+    },
+  });
+}

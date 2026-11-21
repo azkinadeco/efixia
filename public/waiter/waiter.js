@@ -137,12 +137,14 @@ function renderMe() {
     <div class="col">
       <button class="btn btn-lg btn-block" id="push">🔔 Aktifkan notifikasi “siap antar”</button>
       ${canInstall() ? '<button class="btn btn-lg btn-block" id="inst">📲 Install aplikasi Pelayan</button>' : ''}
+      <button class="btn btn-lg btn-block" id="acc">👤 Akun saya (PIN & perangkat)</button>
       <button class="btn btn-lg btn-block" id="theme">🌓 Tema: ${themeLabel()}</button>
       <a class="btn btn-lg btn-block" href="/pos/">🧾 Buka Kasir</a>
       <button class="btn btn-lg btn-block btn-bad" id="out">Keluar</button>
     </div>
     <p class="muted small center" style="margin-top:16px">Tarik layar ke bawah untuk memuat ulang.</p>`;
   $('#push').onclick = staffPushFlow;
+  $('#acc').onclick = openAccount;
   $('#theme').onclick = (e) => { cycleTheme(); e.target.textContent = '🌓 Tema: ' + themeLabel(); };
   if ($('#inst')) $('#inst').onclick = () => doInstall('Pelayan');
   $('#out').onclick = async () => { await api.post('/api/auth/logout').catch(() => { }); Auth.token = null; location.reload(); };
