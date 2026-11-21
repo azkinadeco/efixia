@@ -109,13 +109,28 @@ function renderMenu(keepScroll) {
   }));
   $('#myorders') && ($('#myorders').onclick = () => track(S.myOrders[S.myOrders.length - 1].code));
   $('#share') && ($('#share').onclick = () => navigator.share({ title: s.store_name, text: `Lihat menu ${s.store_name}`, url: location.origin + '/order/' }).catch(() => { }));
+  // scroll-spy ringan: maks 1x per frame, hanya menyentuh DOM saat kategori aktif berubah.
+  // Sengaja TIDAK memakai scrollIntoView() — di iOS Safari itu memotong momentum scroll (terasa lag & getar).
+  let ticking = false; let lastCur;
+  const sections = $$('.section[id]'); const tabsEl = $('#tabs');
   const onScroll = () => {
-    let cur = null;
-    $$('.section[id]').forEach((sec) => { if (sec.getBoundingClientRect().top < 140) cur = sec.id.replace('sec-', ''); });
-    $$('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.c === cur));
-    const act = $('#tabs button.active'); if (act) act.scrollIntoView({ block: 'nearest', inline: 'center' });
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      let cur = null;
+      for (const sec of sections) { if (sec.getBoundingClientRect().top < 140) cur = sec.id.replace('sec-', ''); else break; }
+      if (cur === lastCur) return;
+      lastCur = cur;
+      let act = null;
+      $$('#tabs button').forEach((b) => { const on = b.dataset.c === cur; b.classList.toggle('active', on); if (on) act = b; });
+      if (act && tabsEl) tabsEl.scrollTo({ left: Math.max(0, act.offsetLeft - (tabsEl.clientWidth - act.offsetWidth) / 2), behavior: 'smooth' });
+    });
   };
-  window.onscroll = onScroll;
+  window.onscroll = null;
+  window.removeEventListener('scroll', window.__effxSpy || (() => { }));
+  window.__effxSpy = onScroll;
+  window.addEventListener('scroll', onScroll, { passive: true });
   renderCartBar();
   if (keepScroll) scrollTo(0, y);
 }
@@ -263,7 +278,7 @@ function openCart() {
 function track(code, data) {
   S.tracking = code; S.trackData = data || null;
   const u = new URL(location.href); u.searchParams.set('o', code); history.pushState({}, '', u);
-  window.onscroll = null; scrollTo(0, 0);
+  window.onscroll = null; if (window.__effxSpy) window.removeEventListener('scroll', window.__effxSpy); scrollTo(0, 0);
   renderTrack();
 }
 window.onpopstate = () => {

@@ -248,3 +248,19 @@ body:has(.tabbar) .install-nudge { bottom: calc(78px + env(safe-area-inset-botto
 body:has(.cartbar:not(.hidden)) .install-nudge { bottom: calc(86px + env(safe-area-inset-bottom)); }
 
 .switch { display: inline-block; vertical-align: middle; }
+
+/* ===== performa scroll di HP (iOS Safari) =====
+   - tanpa efek "mengecil" saat disentuh pada kartu di daftar yang di-scroll (bikin daftar terlihat bergetar)
+   - tanpa backdrop-filter blur pada elemen sticky/fixed (sangat berat saat scroll di iOS)
+   - hover tidak "nyangkut" setelah disentuh */
+@media (hover: none), (pointer: coarse) {
+  .pcard:active, .ocard:active, .tcell:active, .tb:active, .item:active, .prow:active, .rec:active, .wl-row:active { transform: none !important; }
+  .pcard:hover, .ocard:hover, .tcell:hover { box-shadow: none; border-color: var(--line); }
+  .pcard, .ocard, .tcell, .tb { transition: none; }
+  .app-head, .tabbar, .install-nudge { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .app-head { background: var(--bg) !important; }
+  .tabbar { background: var(--card) !important; }
+  .tb.ready, .wcard.ready, .ticket.called, .bell.ring { animation: none !important; }
+}
+html, body { -webkit-text-size-adjust: 100%; }
+.grid, .cart-items, .board-body, .modal-body, .cb, .kbody { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }

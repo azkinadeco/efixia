@@ -86,15 +86,28 @@ const optText = (opts) => (opts || []).map((o) => o.choice).join(', ');
 
 // ---------------------------------------------------------------- Realtime
 function connectEvents(handler, onStatus) {
-  let es; let retry;
+  let es = null; let retry; let stopped = false;
   const open = () => {
+    if (stopped || es) return;
     es = new EventSource('/api/events');
     es.onopen = () => onStatus?.(true);
     es.onmessage = (e) => { try { handler(JSON.parse(e.data)); } catch (x) { console.error(x); } };
-    es.onerror = () => { onStatus?.(false); es.close(); clearTimeout(retry); retry = setTimeout(open, 2500); };
+    es.onerror = () => { onStatus?.(false); close(); clearTimeout(retry); retry = setTimeout(open, 2500); };
   };
+  const close = () => { if (es) { es.close(); es = null; } };
+  // Tutup koneksi saat halaman ditinggalkan. Tanpa ini, tiap pindah halaman menyisakan 1 koneksi
+  // dan setelah 6 halaman browser (batas 6 koneksi HTTP/1.1 per host) menggantung.
+  window.addEventListener('pagehide', () => { clearTimeout(retry); close(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) { onStatus?.(false); open(); handler({ type: 'resync' }); } });
+  // hemat baterai: putus saat tab/HP di latar belakang lama, sambung lagi saat dibuka (data disegarkan)
+  let hiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hiddenAt = Date.now();
+    else if (!es) { open(); handler({ type: 'resync' }); }
+    else if (hiddenAt && Date.now() - hiddenAt > 60000) handler({ type: 'resync' });
+  });
   open();
-  return () => es.close();
+  return () => { stopped = true; clearTimeout(retry); close(); };
 }
 
 // ---------------------------------------------------------------- Sound
@@ -352,8 +365,11 @@ function pullToRefresh(container, onRefresh, scroller = null) {
   target.addEventListener('touchstart', (e) => { if (top() <= 0 && !busy) startY = e.touches[0].clientY; }, { passive: true });
   target.addEventListener('touchmove', (e) => {
     if (startY == null) return;
-    dist = Math.max(0, Math.min(90, (e.touches[0].clientY - startY) * 0.5));
-    ind.style.height = dist + 'px'; ind.style.opacity = dist / 60;
+    const d = Math.max(0, Math.min(90, (e.touches[0].clientY - startY) * 0.5));
+    if (d === dist) return;
+    // jari bergerak ke atas (scroll biasa) → lepaskan, jangan ganggu scroll
+    if (d === 0 && dist === 0) { startY = null; return; }
+    dist = d; ind.style.height = dist + 'px'; ind.style.opacity = dist / 60;
   }, { passive: true });
   target.addEventListener('touchend', async () => {
     if (startY == null) return;
