@@ -252,6 +252,7 @@ function totals() {
     items: c.items.map((i) => ({ product_id: i.product_id, category_id: catOf(i.product_id), unit_price: unitOf(i), qty: i.qty })),
     promos: st.promos || [], settings: st.settings, voucher: c.voucher_code && st.voucher ? st.voucher : null,
     manual: c.voucher_code ? {} : { type: c.discount_type, value: c.discount_value }, points: c.points_redeem || 0,
+    delivery: c.type === 'delivery' && !c.channel && st.settings.delivery_enabled === '1' ? { fee: +st.settings.delivery_fee || 0, free_min: +st.settings.delivery_free_min || 0 } : null,
   });
   return { ...t, sub: t.subtotal, disc: t.discount, count: c.items.reduce((a, i) => a + i.qty, 0) };
 }
@@ -288,6 +289,7 @@ function renderCart() {
         ${tablesOn ? `<button class="meta-btn ${tbl ? 'set' : ''}" id="pick-table" title="Memilih meja otomatis menjadi makan di tempat">🪑<div class="grow"><div class="k">Meja</div><div class="v ellipsis">${tbl ? esc(tbl.name) : 'Pilih meja'}</div></div></button>` : ''}
         <button class="meta-btn ${c.customer_name ? 'set' : ''}" id="pick-cust">👤<div class="grow"><div class="k">Pelanggan</div><div class="v ellipsis">${esc(c.customer_name || 'Tambah nama')}</div></div></button>
       </div>
+      ${c.type === 'delivery' && !c.channel ? `<button class="meta-btn ${c.delivery_address ? 'set' : ''}" id="pick-addr" style="width:100%">📍<div class="grow"><div class="k">Alamat antar</div><div class="v ellipsis">${esc(c.delivery_address || 'Isi alamat pengantaran')}</div></div></button>` : ''}
     </div>
     <div class="cart-items">${c.items.length ? c.items.map((i) => `
       <div class="line" data-key="${i.key}">
@@ -315,6 +317,7 @@ function renderCart() {
         ${t.disc ? `<div class="r disc"><span>Diskon</span><span>−${rp(t.disc)}</span></div>` : ''}
         ${t.service ? `<div class="r"><span>Service ${s.service_percent}%</span><span>${rp(t.service)}</span></div>` : ''}
         ${t.tax ? `<div class="r"><span>${esc(s.tax_label || 'Pajak')} ${s.tax_percent}%</span><span>${rp(t.tax)}</span></div>` : ''}
+        ${c.type === 'delivery' && !c.channel && s.delivery_enabled === '1' ? `<div class="r"><span>Ongkir${+s.delivery_free_min ? ` <span class="muted small">(gratis ≥ ${rp(+s.delivery_free_min)})</span>` : ''}</span><span>${t.delivery_fee ? rp(t.delivery_fee) : 'Gratis'}</span></div>` : ''}
         <div class="r total"><span>Total</span><span>${rp(t.total)}</span></div>
       </div>
       <div class="actions">
@@ -333,6 +336,13 @@ function renderCart() {
   $$('#ochan button', el).forEach((b) => (b.onclick = () => { c.channel = b.dataset.ch; renderCart(); renderGrid(); }));
   $('#pick-table', el) && ($('#pick-table', el).onclick = pickTable);
   $('#pick-cust', el).onclick = pickCustomer;
+  $('#pick-addr', el) && ($('#pick-addr', el).onclick = () => openModal({
+    title: '📍 Alamat pengantaran',
+    body: `<textarea class="input" id="ad-v" rows="3" placeholder="Jalan, nomor, patokan, RT/RW" autofocus>${esc(c.delivery_address || '')}</textarea>
+      ${st.settings.delivery_area ? `<div class="muted small" style="margin-top:8px">Area antar: ${esc(st.settings.delivery_area)}</div>` : ''}`,
+    foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" id="ad-ok">Simpan</button>',
+    onMount: (m, h) => { $('#ad-ok', m).onclick = () => { c.delivery_address = $('#ad-v', m).value.trim(); h.close(); renderCart(); }; },
+  }));
   $('#disc-btn', el).onclick = openDiscount;
   $('#note-btn', el).onclick = openNote;
   $('#save-btn', el).onclick = doSave;
@@ -472,7 +482,14 @@ function pickCustomer() {
         t = setTimeout(async () => {
           const list = await api.get('/api/customers/lookup?phone=' + encodeURIComponent(e.target.value)).catch(() => []);
           $('#cu-found', el).innerHTML = list.map((x, i) => { const [tl, tc] = tierOf(x, st.settings); return `<button class="meta-btn set" style="width:100%;margin-bottom:6px;height:auto;padding:8px 10px" data-i="${i}">⭐<div class="grow"><div class="v">${esc(x.name)} · ${esc(x.phone)} <span class="badge ${tc}">${tl}</span></div><div class="k">${x.visits}x kunjungan · <b>${fmtNum(x.points)} poin</b> (≈ ${rp(x.points * +(st.settings.points_value || 0))})${x.balance ? ` · 👛 saldo <b>${rp(x.balance)}</b>` : ''}</div></div></button>`; }).join('')
-            + (e.target.value.replace(/\D/g, '').length >= 8 ? '<button class="btn btn-sm btn-soft" id="cu-topup" style="margin-top:4px">👛 Top-up saldo member</button>' : '');
+            + (e.target.value.replace(/\D/g, '').length >= 8 ? '<div class="row wrap" style="gap:6px;margin-top:4px"><button class="btn btn-sm btn-soft" id="cu-topup">👛 Top-up saldo</button>' + (list.length ? '<button class="btn btn-sm btn-soft" id="cu-card">💳 Kirim kartu member</button>' : '') + '</div>' : '');
+          if ($('#cu-card', el)) $('#cu-card', el).onclick = async () => {
+            try {
+              const cd = await api.get('/api/customers/' + encodeURIComponent($('#cu-phone', el).value) + '/card');
+              let p = cd.phone; if (p.startsWith('0')) p = '62' + p.slice(1);
+              window.open(`https://wa.me/${p}?text=${encodeURIComponent(`Halo ${cd.name}! Ini kartu member ${st.settings.store_name} kamu 💳\nPoin: ${cd.points} · Saldo: ${rp(cd.balance)}\n${cd.url}`)}`, '_blank');
+            } catch (x) { toast(x.message, 'bad'); }
+          };
           if ($('#cu-topup', el)) $('#cu-topup', el).onclick = () => openTopup($('#cu-phone', el).value, $('#cu-name', el).value);
           $$('#cu-found button[data-i]', el).forEach((b) => (b.onclick = () => { const x = list[+b.dataset.i]; $('#cu-name', el).value = x.name; $('#cu-phone', el).value = x.phone; c.customer = x; $('#cu-found', el).innerHTML = ''; }));
         }, 300);
@@ -563,7 +580,7 @@ function payload(extra = {}) {
   return {
     type: c.type, table_id: c.type === 'dine_in' ? c.table_id : null, customer_name: c.customer_name, customer_phone: c.customer_phone, note: c.note,
     discount_type: c.voucher_code ? '' : c.discount_type, discount_value: c.discount_value, voucher_code: c.voucher_code, points_redeem: c.points_redeem || 0,
-    channel: c.type === 'delivery' ? c.channel || '' : '',
+    channel: c.type === 'delivery' ? c.channel || '' : '', delivery_address: c.type === 'delivery' ? c.delivery_address || '' : '',
     items: c.items.map((i) => (i.custom ? { id: i.id, custom: true, name: i.name, price: i.unit_price, qty: i.qty, note: i.note, station: i.station, disc_pct: i.disc_pct || 0 }
       : { id: i.id, product_id: i.product_id, qty: i.qty, note: i.note, disc_pct: i.disc_pct || 0, options: i.options.map((o) => ({ group: o.group, choice: o.choice })) })),
     ...extra,
@@ -635,7 +652,9 @@ async function syncOffline() {
 function openPayment(o, after) {
   let method = 'Tunai'; const lines = []; let saldoBal = 0;
   const paidSoFar = () => lines.reduce((a, b) => a + b.amount, 0);
-  const remaining = () => Math.max(0, o.total - paidSoFar());
+  let tip = 0;
+  const tipOn = st.settings.tip_enabled === '1' && !o.offline;
+  const remaining = () => Math.max(0, o.total + tip - paidSoFar());
   const suggestions = (n) => {
     const out = new Set([n]);
     [1000, 5000, 10000, 20000, 50000, 100000].forEach((d) => { const v = Math.ceil(n / d) * d; if (v > n) out.add(v); });
@@ -645,6 +664,7 @@ function openPayment(o, after) {
   const m = openModal({
     title: `Pembayaran ${o.queue_label ? '· ' + esc(o.queue_label) : ''}`, size: 'wide',
     body: `<div class="pay-total"><div class="muted">Total tagihan</div><div class="amt tnum">${rp(o.total)}</div><div id="p-remain" class="muted"></div></div>
+      ${tipOn ? `<div class="row wrap" id="p-tip" style="justify-content:center;gap:6px;margin:-6px 0 12px"><span class="muted small">Tip:</span>${[0, 5, 10, 15].map((v) => `<button class="chip ${v ? '' : 'active'}" data-tp="${v}" style="height:30px">${v ? v + '%' : 'Tanpa'}</button>`).join('')}<button class="chip" data-tp="c" style="height:30px">Nominal</button></div>` : ''}
       <div class="paylines" id="p-lines" style="margin-bottom:12px"></div>
       <div class="label" style="margin-bottom:8px">Metode pembayaran</div>
       <div class="methods" id="p-methods">${PAYMENT_METHODS.map((x) => `<button class="method" data-m="${x.id}">${x.icon} ${x.id}</button>`).join('')}</div>
@@ -692,6 +712,13 @@ function openPayment(o, after) {
         update();
       };
       $$('.method', el).forEach((b) => (b.onclick = () => { method = b.dataset.m; draw(); }));
+      $$('#p-tip [data-tp]', el).forEach((b) => (b.onclick = async () => {
+        if (b.dataset.tp === 'c') { const v = await confirmDialog('Masukkan nominal tip', { title: 'Tip', ok: 'Simpan', input: 'mis. 5000' }); if (v === false) return; tip = Math.max(0, num(v)); }
+        else tip = Math.round((o.total * +b.dataset.tp) / 100 / 500) * 500;
+        $$('#p-tip [data-tp]', el).forEach((x) => x.classList.toggle('active', x === b));
+        $('#p-remain', el).textContent = tip ? `+ tip ${rp(tip)} · dibayar ${rp(o.total + tip)}` : '';
+        draw(); if (tip) $('#p-remain', el).textContent = `+ tip ${rp(tip)} · total dibayar ${rp(o.total + tip)}`;
+      }));
       // saldo member: tampilkan metode "Saldo" bila pelanggan punya saldo
       if (o.customer_phone && !o.offline) api.get('/api/customers/lookup?phone=' + encodeURIComponent(o.customer_phone)).then((l) => {
         const cu = l.find((x) => x.phone === o.customer_phone.replace(/\D/g, ''));
@@ -723,7 +750,7 @@ function openPayment(o, after) {
           return;
         }
         try {
-          const paid = await api.post(`/api/orders/${o.id}/pay`, { payments: pays });
+          const paid = await api.post(`/api/orders/${o.id}/pay`, { payments: pays, tip });
           m.close();
           if (st.cart.id === o.id) resetCart();
           $('#cart').classList.remove('open');
@@ -749,6 +776,9 @@ function waText(o) {
   L.push(`*Total: ${rp(o.total)}*`);
   (o.payments || []).forEach((p) => L.push(`${p.method}: ${rp(p.amount)}`));
   if (o.change_amount) L.push(`Kembali: ${rp(o.change_amount)}`);
+  if (o.tip) L.push(`Tip: ${rp(o.tip)}`);
+  if (o.delivery_fee) L.splice(L.indexOf(`*Total: ${rp(o.total)}*`), 0, `Ongkir: ${rp(o.delivery_fee)}`);
+  if (o.code && !o.offline && o.payment_status === 'paid') L.push('', `🧾 Struk digital: ${PUBLIC_BASE}/r/${o.code}`);
   L.push('', s.receipt_footer || 'Terima kasih!');
   return L.join('\n');
 }
@@ -817,6 +847,8 @@ function orderCard(o) {
       ${o.table_name ? `<span class="badge badge-brand">🪑 ${esc(o.table_name)}</span>` : ''}
       ${o.source === 'self' ? '<span class="badge badge-info">📱 Self-order</span>' : o.source === 'kiosk' ? '<span class="badge badge-info">🖥 Kiosk</span>' : ''}
       ${o.channel ? `<span class="badge badge-warn">🛵 ${esc(CHANNEL_LABEL[o.channel] || o.channel)}</span>` : ''}
+      ${o.type === 'delivery' && !o.channel ? `<span class="badge badge-warn">🛵 ${o.delivery_status === 'on_the_way' ? 'Sedang diantar' : o.delivery_status === 'delivered' ? 'Sampai' : 'Antar toko'}</span>` : ''}
+      ${o.pickup_at ? `<span class="badge badge-info">⏰ Ambil ${esc(o.pickup_at)}</span>` : ''}
       ${o.payment_status === 'paid' ? '<span class="badge badge-ok">Lunas</span>' : '<span class="badge badge-bad">Belum bayar</span>'}
       ${unsent && o.status !== 'pending' ? '<span class="badge badge-warn">Item belum dikirim</span>' : ''}
     </div>
@@ -834,7 +866,11 @@ function openOrderDetail(o) {
   const actions = [];
   if (o.status === 'pending') actions.push(btn('od-reject', 'Tolak', 'btn-bad'), btn('od-accept', '✓ Terima & Kirim Dapur', 'btn-ok'));
   else {
-    if (o.kitchen_status === 'ready') actions.push(btn('od-call', '📣 Panggil'), btn('od-served', '✓ Sudah disajikan'));
+    if (o.type === 'delivery' && !o.channel && o.status !== 'cancelled') {
+      if (!o.delivery_status) actions.push(btn('od-otw', '🛵 Mulai antar'));
+      else if (o.delivery_status === 'on_the_way') actions.push(btn('od-dlv', '✓ Sudah sampai', 'btn-ok'));
+    }
+    if (o.kitchen_status === 'ready' && o.type !== 'delivery') actions.push(btn('od-call', '📣 Panggil'), btn('od-served', '✓ Sudah disajikan'));
     if (unpaid && unsent) actions.push(btn('od-send', '👨‍🍳 Kirim Dapur'));
     if (unpaid) actions.push(btn('od-edit', '✏️ Edit / Tambah'), btn('od-pay', `💳 Bayar ${rp(o.total)}`, 'btn-primary'));
   }
@@ -869,6 +905,7 @@ function openOrderDetail(o) {
       ${unpaid && o.status !== 'pending' ? '<button class="btn btn-ghost" id="od-more">⋯ Split / Meja / Gabung</button>' : ''}
       ${o.payment_status === 'paid' ? '<button class="btn btn-ghost" id="od-refund" style="color:var(--bad)">Refund</button>' : ''}
       ${o.payment_status === 'paid' && o.customer_phone ? `<a class="btn btn-ghost" target="_blank" href="${waLink(o)}">💬 WA</a>` : ''}
+      ${o.payment_status === 'paid' ? '<button class="btn btn-ghost" id="od-digital">🔗 Struk digital</button>' : ''}
       <div class="grow"></div>${actions.join('')}`,
     onMount: (el) => {
       const act = async (fn, msg) => { try { await fn(); if (msg) toast(msg, 'ok'); m.close(); loadOrders(); if (st.view === 'history') renderHistory(true); } catch (e) { if (!e.cancelled) toast(e.message, 'bad'); } };
@@ -882,6 +919,9 @@ function openOrderDetail(o) {
       on('od-pay', () => { m.close(); openPayment(o); });
       on('od-edit', () => { m.close(); loadOrderToCart(o); });
       on('od-more', () => { m.close(); orderTools(o); });
+      on('od-otw', () => act(() => api.post(`/api/orders/${o.id}/delivery`, { status: 'on_the_way' }), 'Pelanggan diberi tahu: sedang diantar'));
+      on('od-dlv', () => act(() => api.post(`/api/orders/${o.id}/delivery`, { status: 'delivered' }), 'Pesanan sudah sampai'));
+      on('od-digital', () => window.open(`/r/${o.code}`, '_blank'));
       on('od-cancel', async () => { const r = await confirmDialog('Batalkan pesanan ini? Stok akan dikembalikan.', { ok: 'Batalkan pesanan', danger: true, input: 'Alasan pembatalan' }); if (r !== false) act(() => withApproval((ap) => api.post(`/api/orders/${o.id}/cancel`, { reason: r, ...ap })), 'Pesanan dibatalkan'); });
       on('od-refund', async () => { const r = await confirmDialog(`Refund ${rp(o.total)}? Transaksi akan dikeluarkan dari laporan penjualan.`, { ok: 'Proses refund', danger: true, input: 'Alasan refund' }); if (r !== false) act(() => withApproval((ap) => api.post(`/api/orders/${o.id}/refund`, { reason: r, ...ap })), 'Refund diproses'); });
     },
@@ -893,7 +933,7 @@ async function loadOrderToCart(o) {
     id: o.id, code: o.code, queue_label: o.queue_label, status: o.status, type: o.type, table_id: o.table_id,
     customer_name: o.customer_name, customer_phone: o.customer_phone, note: o.note,
     discount_type: o.discount_type === 'voucher' ? '' : o.discount_type, discount_value: o.discount_value, voucher_code: o.voucher_code, points_redeem: o.points_redeemed || 0,
-    channel: o.channel || '', items: o.items.map(mapItem),
+    channel: o.channel || '', delivery_address: o.delivery_address || '', items: o.items.map(mapItem),
   };
   st.voucher = o.voucher_code ? await api.get('/api/vouchers/' + o.voucher_code).catch(() => null) : null;
   if (o.customer_phone) st.cart.customer = (await api.get('/api/customers/lookup?phone=' + encodeURIComponent(o.customer_phone)).catch(() => []))[0] || null;
@@ -1079,6 +1119,7 @@ function openCalls() {
 function onEvent(e) {
   if (e.type === 'waitlist' || e.type === 'reservation') { loadWaitlist(); if (e.type === 'reservation') toast('📅 Ada reservasi baru/diperbarui'); }
   if (e.type === 'printer_error') toast('🖨 ' + e.error, 'bad');
+  if (e.type === 'low_stock' && isMgr()) toast(`⚠️ Stok menipis: ${e.name} (sisa ${Math.round(e.stock * 100) / 100} ${e.unit})`, 'warn');
   if (e.type === 'order') {
     if (e.new_self_order) { chime('new'); toast(`🛎️ Pesanan online baru${e.table ? ' · ' + e.table : ''}`, 'warn'); }
     loadOrdersSoon();
@@ -1328,3 +1369,7 @@ function mergeBill(o) {
     })),
   });
 }
+
+// alamat publik untuk link struk/kartu member (domain Vercel/Railway atau IP jaringan)
+let PUBLIC_BASE = location.origin;
+api.get('/api/info').then((i) => { if (i.base) PUBLIC_BASE = i.base; }).catch(() => { });

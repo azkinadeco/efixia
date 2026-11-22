@@ -57,6 +57,14 @@ Supaya tablet, HP pelanggan, dan TV bisa ikut terhubung, sambungkan perangkat ke
 | **Analitik** | Back Office › Analitik | Waktu masak per menu, peta jam sibuk, menu engineering, pelanggan baru vs kembali, sumber pesanan |
 | **Ringkasan harian** | Pengaturan › Ringkasan Harian, App Owner | Push notifikasi ke owner tiap malam + bagikan ke WhatsApp |
 | **Mode gelap** | Menu tema di tiap aplikasi | Terang / gelap / ikuti HP, per perangkat |
+| **Struk digital** | `/r/KODE`, link otomatis di WhatsApp | Struk online yang bisa dibagikan/dicetak, lengkap ongkir, tip, poin |
+| **Kartu member digital** | `/m/TOKEN`, Kasir › Pelanggan › 💳 Kirim kartu member | Poin, saldo, level, progres ke level berikut, riwayat belanja |
+| **Pesan-antar toko** | Pengaturan › Pesan-Antar, menu online, Kasir › Delivery › Langsung | Alamat, ongkir flat / gratis di atas minimal belanja, status "sedang diantar" ke HP pelanggan |
+| **Pre-order jam ambil** | Menu online (takeaway) | Pilih jam ambil; tampil di kasir & layar dapur |
+| **Supplier & Purchase Order** | Back Office › Supplier & PO | PO otomatis dari bahan di bawah minimum, kirim via WhatsApp, terima barang → stok & HPP terupdate |
+| **Notifikasi stok menipis** | HP owner (push) & kasir | Saat bahan/produk melewati batas minimum (maks 1x/hari per bahan) |
+| **Tip** | Pengaturan › Tip, jendela pembayaran | 5/10/15% atau nominal, masuk kas shift & laporan |
+| **Poster QR meja** | Meja & QR › 🪧 Poster meja | Tent card, kartu A6, atau stiker — dengan info WiFi |
 
 ## Deploy ke server (domain + HTTPS otomatis)
 

@@ -75,6 +75,7 @@ function renderMenu(keepScroll) {
         ${S.settings.lang_en !== '0' ? `<button class="hero-btn" id="lang" aria-label="Bahasa" style="font-size:12px;width:auto;padding:0 10px">${LANG === 'en' ? '🇮🇩 ID' : '🇬🇧 EN'}</button>` : ''}
         ${!KIOSK ? '<button class="hero-btn" id="theme" aria-label="Tema">🌓</button>' : ''}
         ${navigator.share && !KIOSK ? '<button class="hero-btn" id="share" aria-label="Bagikan">⬆︎</button>' : ''}</div>
+      ${s.wifi_name && S.table ? `<div class="promo-pill">📶 WiFi <b>${esc(s.wifi_name)}</b>${s.wifi_pass ? ` · sandi <b data-noi18n>${esc(s.wifi_pass)}</b>` : ''}</div>` : ''}
       ${(S.promos || []).filter((p) => Pricing.isActive(p)).slice(0, 3).map((p) => `<div class="promo-pill">🎁 <b>${esc(pn(p))}</b> · ${esc(Pricing.describe(p))}</div>`).join('')}
       <div class="table-chip">${S.table ? `🪑 ${esc(S.table.name)} · Makan di tempat` : KIOSK ? (S.kioskType === 'dine_in' ? '🍽 Makan di sini' : '🛍 Bawa pulang') : '🛍 Bawa pulang / ambil di kasir'}</div>
       ${active && !KIOSK ? `<div class="myorders" id="myorders">🧾 <span class="grow">Lihat status pesanan saya (${active})</span> →</div>` : ''}
@@ -225,7 +226,8 @@ function openItem(p, line) {
 
 function totals() {
   const t = Pricing.totals({ promos: S.promos || [], settings: S.settings,
-    items: S.cart.map((l) => ({ product_id: l.product_id, category_id: S.products.find((p) => p.id === l.product_id)?.category_id, unit_price: lineUnit(l), qty: l.qty })) });
+    items: S.cart.map((l) => ({ product_id: l.product_id, category_id: S.products.find((p) => p.id === l.product_id)?.category_id, unit_price: lineUnit(l), qty: l.qty })),
+    delivery: S.fulfil === 'delivery' ? { fee: +S.settings.delivery_fee || 0, free_min: +S.settings.delivery_free_min || 0 } : null });
   return { ...t, sub: t.subtotal };
 }
 function openCart() {
@@ -237,11 +239,31 @@ function openCart() {
         <div class="field"><label>Nama pemesan *</label><input class="input" id="c-name" placeholder="Nama kamu (dipanggil saat pesanan siap)" value="${esc(S.me.name)}"></div>
         <div class="field"><label>No. WhatsApp <span class="muted">(opsional — kumpulkan poin)</span></label><input class="input" id="c-phone" inputmode="tel" placeholder="08xxxxxxxxxx" value="${esc(S.me.phone)}"></div>
         <div class="field"><label>Catatan pesanan</label><input class="input" id="c-note" placeholder="Opsional"></div>
+        ${!S.table && !KIOSK && (s.delivery_enabled === '1' || s.preorder_enabled === '1') ? `<div class="field"><label>Cara terima pesanan</label>
+          <div class="seg full" id="c-ful"><button data-f="pickup" class="${S.fulfil !== 'delivery' ? 'active' : ''}">🛍 Ambil sendiri</button>${s.delivery_enabled === '1' ? `<button data-f="delivery" class="${S.fulfil === 'delivery' ? 'active' : ''}">🛵 Antar ke alamat</button>` : ''}</div></div>
+          <div id="c-ful-x"></div>` : ''}
       </div>
       <div class="sum tnum" id="c-sum" style="margin-top:16px;display:flex;flex-direction:column;gap:4px"></div>
       <div class="card card-pad small" style="margin-top:14px;background:var(--line-2);border:0">💳 ${S.table ? 'Pembayaran dilakukan di kasir setelah selesai makan, atau minta bill ke pelayan.' : 'Silakan bayar di kasir dengan menyebutkan nomor antrian Anda.'}${s.self_order_mode === 'confirm' ? ' Pesanan akan dikonfirmasi oleh kasir terlebih dahulu.' : ''}</div>`,
     foot: `<button class="btn btn-primary btn-lg btn-block" id="c-go">Pesan Sekarang</button>`,
     onMount: (el) => {
+      const slots = () => {
+        // slot jam ambil tiap 15 menit, mulai 20 menit dari sekarang sampai 23:45
+        const out = []; const d = new Date(Date.now() + 20 * 60000); d.setMinutes(Math.ceil(d.getMinutes() / 15) * 15, 0, 0);
+        while (d.getDate() === new Date().getDate() && out.length < 48) { out.push(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`); d.setMinutes(d.getMinutes() + 15); }
+        return out;
+      };
+      const drawFul = () => {
+        const box = $('#c-ful-x', el); if (!box) return;
+        $$('#c-ful button', el).forEach((b) => b.classList.toggle('active', b.dataset.f === (S.fulfil || 'pickup')));
+        box.innerHTML = S.fulfil === 'delivery'
+          ? `<div class="field"><label>Alamat lengkap *</label><textarea class="input" id="c-addr" rows="2" placeholder="Jalan, nomor rumah, patokan">${esc(S.me.addr || '')}</textarea>
+             <span class="muted small">Ongkir ${+s.delivery_fee ? rp(+s.delivery_fee) : 'gratis'}${+s.delivery_free_min ? ` · gratis untuk belanja ≥ ${rp(+s.delivery_free_min)}` : ''}${s.delivery_area ? ' · area: ' + esc(s.delivery_area) : ''}. No. WhatsApp wajib diisi.</span></div>`
+          : s.preorder_enabled === '1' ? `<div class="field"><label>Jam ambil</label><select class="input" id="c-pick"><option value="">Secepatnya (± 15 menit)</option>${slots().map((x) => `<option ${S.pickup === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>` : '';
+        if ($('#c-pick', el)) $('#c-pick', el).onchange = (e) => { S.pickup = e.target.value; };
+      };
+      $$('#c-ful button', el).forEach((b) => (b.onclick = () => { S.fulfil = b.dataset.f; drawFul(); draw(); }));
+      drawFul();
       const draw = () => {
         if (!S.cart.length) { m.close(); renderMenu(true); return; }
         $('#c-items', el).innerHTML = S.cart.map((l) => {
@@ -256,6 +278,7 @@ function openCart() {
           ${t.promo_discount ? `<div class="row between" style="color:var(--ok);font-weight:700"><span>🎁 ${esc(t.promo_name)}</span><span>−${rp(t.promo_discount)}</span></div>` : ''}
           ${t.service ? `<div class="row between muted"><span>Service ${s.service_percent}%</span><span>${rp(t.service)}</span></div>` : ''}
           ${t.tax ? `<div class="row between muted"><span>${esc(s.tax_label || 'Pajak')} ${s.tax_percent}%</span><span>${rp(t.tax)}</span></div>` : ''}
+          ${S.fulfil === 'delivery' ? `<div class="row between muted"><span>Ongkos kirim</span><span>${t.delivery_fee ? rp(t.delivery_fee) : 'Gratis'}</span></div>` : ''}
           <div class="row between" style="font-weight:800;font-size:18px"><span>Total</span><span>${rp(t.total)}</span></div>`;
         $('#c-go', el).textContent = `Pesan Sekarang · ${rp(t.total)}`;
         $$('.ci', el).forEach((row) => {
@@ -268,12 +291,13 @@ function openCart() {
       $('#c-go', el).onclick = async () => {
         const name = $('#c-name', el).value.trim();
         if (!name) { $('#c-name', el).focus(); return toast('Isi nama kamu dulu ya', 'warn'); }
-        S.me = { name, phone: $('#c-phone', el).value.trim() }; store.set('effixia_me', S.me);
+        S.me = { name, phone: $('#c-phone', el).value.trim(), addr: $('#c-addr', el)?.value.trim() || S.me.addr || '' }; store.set('effixia_me', S.me);
         const btn = $('#c-go', el); btn.disabled = true; btn.textContent = 'Mengirim pesanan…';
         try {
           const o = await api.post('/api/public/orders', {
             table_token: TOKEN || undefined, customer_name: S.me.name, customer_phone: S.me.phone, note: $('#c-note', el).value,
-            kiosk_key: KIOSK ? KIOSK_KEY : undefined, type: KIOSK ? S.kioskType : undefined,
+            kiosk_key: KIOSK ? KIOSK_KEY : undefined, type: KIOSK ? S.kioskType : S.fulfil === 'delivery' && !TOKEN ? 'delivery' : undefined,
+            delivery_address: S.fulfil === 'delivery' ? ($('#c-addr', el)?.value || '') : undefined, pickup_at: S.fulfil !== 'delivery' && !TOKEN ? (S.pickup || undefined) : undefined,
             items: S.cart.map((l) => ({ product_id: l.product_id, qty: l.qty, note: l.note, options: l.options.map((x) => ({ group: x.group, choice: x.choice })) })),
           });
           S.cart = []; saveCart();
@@ -318,7 +342,9 @@ function renderTrack(fromRefresh) {
   const steps = [['📝', 'Diterima'], ['👨‍🍳', 'Dimasak'], ['🔔', 'Siap'], ['✓', 'Selesai']];
   const headline = cancelled ? ['😔', 'Pesanan dibatalkan', o.cancel_reason || 'Silakan hubungi kasir']
     : pending ? ['⏳', 'Menunggu konfirmasi kasir', 'Sebentar ya, pesananmu sedang dicek']
-    : o.kitchen_status === 'ready' ? ['🎉', 'Pesananmu sudah siap!', o.type === 'dine_in' ? 'Pelayan akan segera mengantar ke mejamu' : 'Silakan ambil di counter']
+    : o.delivery_status === 'delivered' ? ['🏠', 'Pesanan sudah sampai', 'Selamat menikmati!']
+    : o.delivery_status === 'on_the_way' ? ['🛵', 'Sedang diantar', 'Kurir sedang menuju alamatmu']
+    : o.kitchen_status === 'ready' ? ['🎉', 'Pesananmu sudah siap!', o.type === 'dine_in' ? 'Pelayan akan segera mengantar ke mejamu' : o.type === 'delivery' ? 'Segera diantar ke alamatmu' : o.pickup_at ? `Siap diambil — jam ambil ${o.pickup_at}` : 'Silakan ambil di counter']
     : o.kitchen_status === 'served' ? ['😋', 'Selamat menikmati!', o.payment_status === 'paid' ? 'Terima kasih sudah memesan' : 'Jangan lupa bayar di kasir ya']
     : o.kitchen_status === 'preparing' ? ['🔥', 'Sedang dimasak', 'Pesananmu sedang disiapkan dapur']
     : ['📋', 'Masuk antrian dapur', o.ahead ? `${o.ahead} pesanan lagi sebelum pesananmu` : 'Pesananmu berikutnya!'];
@@ -344,7 +370,11 @@ function renderTrack(fromRefresh) {
         ${o.points_discount ? `<div class="row between" style="color:var(--ok)"><span>⭐ Tukar poin</span><span>−${rp(o.points_discount)}</span></div>` : ''}
         ${o.service ? `<div class="row between muted"><span>Service</span><span>${rp(o.service)}</span></div>` : ''}
         ${o.tax ? `<div class="row between muted"><span>${esc(S.settings.tax_label || 'Pajak')}</span><span>${rp(o.tax)}</span></div>` : ''}
+        ${o.delivery_fee ? `<div class="row between muted"><span>Ongkos kirim</span><span>${rp(o.delivery_fee)}</span></div>` : ''}
         <div class="row between" style="font-weight:800;font-size:17px"><span>Total</span><span>${rp(o.total)}</span></div>
+        ${o.pickup_at ? `<div class="muted small" style="margin-top:6px">⏰ Jam ambil: <b>${esc(o.pickup_at)}</b></div>` : ''}
+        ${o.delivery_address ? `<div class="muted small" style="margin-top:6px">📍 ${esc(o.delivery_address)}</div>` : ''}
+        ${o.payment_status === 'paid' ? `<a class="btn btn-soft btn-block" href="/r/?c=${esc(o.code)}" style="margin-top:10px">🧾 Lihat struk digital</a>` : ''}
         ${o.points_earned ? `<div class="notify-on" style="margin-top:8px">⭐ Kamu dapat +${o.points_earned} poin member!</div>` : ''}
       </div>
     </div>

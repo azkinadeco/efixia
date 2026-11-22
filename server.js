@@ -104,6 +104,11 @@ addCol('orders', 'points_redeemed', 'INTEGER DEFAULT 0'); addCol('orders', 'poin
 addCol('order_items', 'category_id', 'INTEGER');
 addCol('order_items', 'disc_pct', 'INTEGER DEFAULT 0'); addCol('order_items', 'orig_price', 'INTEGER'); addCol('order_items', 'custom', 'INTEGER DEFAULT 0');
 addCol('orders', 'channel', "TEXT DEFAULT ''"); addCol('customers', 'balance', 'INTEGER DEFAULT 0'); addCol('sessions', 'last_seen', 'TEXT'); addCol('sessions', 'ua', "TEXT DEFAULT ''"); addCol('sessions', 'ip', "TEXT DEFAULT ''");
+addCol('orders', 'delivery_address', "TEXT DEFAULT ''"); addCol('orders', 'delivery_fee', 'INTEGER DEFAULT 0'); addCol('orders', 'delivery_status', "TEXT DEFAULT ''");
+addCol('orders', 'pickup_at', "TEXT DEFAULT ''"); addCol('orders', 'tip', 'INTEGER DEFAULT 0'); addCol('customers', 'token', 'TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS suppliers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT DEFAULT '', note TEXT DEFAULT '', active INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS purchase_orders (id INTEGER PRIMARY KEY, code TEXT, supplier_id INTEGER, status TEXT DEFAULT 'draft', items TEXT DEFAULT '[]', note TEXT DEFAULT '',
+  total INTEGER DEFAULT 0, staff_id INTEGER, created_at TEXT, sent_at TEXT, received_at TEXT);`);
 addCol('products', 'name_en', "TEXT DEFAULT ''"); addCol('products', 'description_en', "TEXT DEFAULT ''");
 addCol('categories', 'name_en', "TEXT DEFAULT ''"); addCol('categories', 'days', "TEXT DEFAULT '[]'");
 addCol('categories', 'start_time', "TEXT DEFAULT ''"); addCol('categories', 'end_time', "TEXT DEFAULT ''");
@@ -179,11 +184,13 @@ const DEFAULT_SETTINGS = {
   paper_width: '58', rounding: '0', theme_color: '#5b4cf0', points_value: '100', tier_silver: '500000', tier_gold: '2000000',
   approval_required: '1', approval_discount_pct: '20', inventory_autosoldout: '1', qris_image: '', printers: '[]',
   waitlist_enabled: '1', reservation_enabled: '1', backup_keep: '14',
+  delivery_enabled: '0', delivery_fee: '10000', delivery_free_min: '0', delivery_area: '', preorder_enabled: '1', tip_enabled: '0',
+  wifi_name: '', wifi_pass: '',
   channel_markup: '{"gofood":20,"grabfood":20,"shopeefood":20}', kiosk_key: '', daily_report_time: '22:00', lang_en: '1', review_enabled: '1',
 };
 const PUBLIC_SETTING_KEYS = ['store_name', 'business_type', 'logo_emoji', 'address', 'phone', 'tax_percent',
   'service_percent', 'tax_label', 'queue_prefix', 'tables_enabled', 'self_order_enabled', 'self_order_mode', 'theme_color',
-  'receipt_footer', 'paper_width', 'rounding', 'points_value', 'tier_silver', 'tier_gold', 'qris_image', 'waitlist_enabled', 'reservation_enabled', 'approval_discount_pct', 'lang_en', 'review_enabled', 'channel_markup'];
+  'receipt_footer', 'paper_width', 'rounding', 'points_value', 'tier_silver', 'tier_gold', 'qris_image', 'waitlist_enabled', 'reservation_enabled', 'approval_discount_pct', 'lang_en', 'review_enabled', 'channel_markup', 'delivery_enabled', 'delivery_fee', 'delivery_free_min', 'delivery_area', 'preorder_enabled', 'tip_enabled', 'wifi_name', 'wifi_pass'];
 function S() {
   const s = { ...DEFAULT_SETTINGS };
   for (const r of all('SELECT key, value FROM settings')) s[r.key] = r.value;
@@ -306,7 +313,8 @@ function computeTotals(items, input, s = S()) {
     if (c.points < pts) throw err(400, `Poin tidak cukup (tersisa ${c.points})`);
   }
   const t = Pricing.totals({ items: items.map((i) => ({ product_id: i.product_id, category_id: i.category_id, unit_price: i.unit_price, qty: i.qty })),
-    promos: activePromos(), settings: s, manual: voucher ? {} : { type: dt, value: dv }, voucher, points: pts });
+    promos: activePromos(), settings: s, manual: voucher ? {} : { type: dt, value: dv }, voucher, points: pts,
+    delivery: input.type === 'delivery' && !input.channel && s.delivery_enabled === '1' ? { fee: int(s.delivery_fee), free_min: int(s.delivery_free_min) } : null });
   if (t.voucher_error) throw err(400, t.voucher_error);
   return { ...t, voucher_code: voucher?.code || '', discount_type: voucher ? 'voucher' : dt, discount_value: voucher ? 0 : dv };
 }
@@ -314,9 +322,17 @@ function computeTotals(items, input, s = S()) {
 /** stok produk jadi + bahan baku sesuai resep. delta negatif = terpakai */
 function adjustStock(productId, delta, ref = '') {
   run('UPDATE products SET stock = stock + ? WHERE id = ? AND track_stock = 1', delta, productId);
+  if (delta < 0) {
+    const p = one('SELECT id, name, stock, track_stock FROM products WHERE id = ?', productId);
+    if (p?.track_stock && p.stock <= 5 && p.stock - delta > 5) setImmediate(() => hooks.onLowStock?.({ kind: 'product', name: p.name, stock: p.stock, unit: 'pcs' }));
+  }
   for (const r of all('SELECT * FROM recipes WHERE product_id = ?', productId)) {
     const q2 = r.qty * delta;
     run('UPDATE ingredients SET stock = stock + ? WHERE id = ?', q2, r.ingredient_id);
+    if (q2 < 0) {
+      const ing = one('SELECT * FROM ingredients WHERE id = ?', r.ingredient_id);
+      if (ing && ing.min_stock > 0 && ing.stock <= ing.min_stock && ing.stock - q2 > ing.min_stock) setImmediate(() => hooks.onLowStock?.({ kind: 'ingredient', id: ing.id, name: ing.name, stock: ing.stock, unit: ing.unit, min: ing.min_stock }));
+    }
     run('INSERT INTO stock_moves (ingredient_id, type, qty, ref, created_at) VALUES (?,?,?,?,?)', r.ingredient_id, delta < 0 ? 'sale' : 'return', q2, ref, nowStr());
   }
 }
@@ -416,6 +432,10 @@ function upsertOrder(orderId, input, ctx) {
     }
     recalcWithInput(orderId, input);
     if (ctx._auditDiscount) audit('discount', { ...ctx._auditDiscount, order_id: orderId });
+    if ('delivery_address' in input || 'pickup_at' in input) {
+      const pk = /^\d{2}:\d{2}$/.test(input.pickup_at || '') ? input.pickup_at : '';
+      run('UPDATE orders SET delivery_address = ?, pickup_at = ? WHERE id = ?', type === 'delivery' ? str(input.delivery_address, 300) : '', pk, orderId);
+    }
     if (ctx._auditItemDisc) audit('item_discount', { ...ctx._auditItemDisc, order_id: orderId });
     for (const c of newCustom) audit('custom_item', { staff: ctx.staff, order_id: orderId, amount: c.subtotal, detail: `${c.qty}× ${c.name} @Rp${c.orig_price.toLocaleString('id-ID')}` });
     return orderId;
@@ -423,11 +443,12 @@ function upsertOrder(orderId, input, ctx) {
 }
 function recalcWithInput(orderId, input) {
   const items = all('SELECT product_id, category_id, unit_price, qty FROM order_items WHERE order_id = ?', orderId);
-  const t = computeTotals(items, input);
+  const ord = one('SELECT type, channel FROM orders WHERE id = ?', orderId);
+  const t = computeTotals(items, { type: ord?.type, channel: ord?.channel, ...input });
   run(`UPDATE orders SET subtotal=?, discount=?, discount_type=?, discount_value=?, voucher_code=?, promo_discount=?, promo_name=?,
-    points_redeemed=?, points_discount=?, service=?, tax=?, total=? WHERE id=?`,
+    points_redeemed=?, points_discount=?, service=?, tax=?, total=?, delivery_fee=? WHERE id=?`,
     t.subtotal, t.discount, t.discount_type, t.discount_value, t.voucher_code, t.promo_discount, t.promo_name,
-    t.points_redeemed, t.points_discount, t.service, t.tax, t.total, orderId);
+    t.points_redeemed, t.points_discount, t.service, t.tax, t.total, t.delivery_fee || 0, orderId);
 }
 
 function nextQueueNo() {
@@ -471,7 +492,7 @@ function maybeComplete(orderId) {
 
 function currentShift() { return one('SELECT * FROM shifts WHERE closed_at IS NULL ORDER BY id DESC LIMIT 1'); }
 
-function payOrder(orderId, payments, staff) {
+function payOrder(orderId, payments, staff, tipIn = 0) {
   return tx(() => {
     const o0 = one('SELECT * FROM orders WHERE id = ?', orderId);
     if (!o0) throw err(404, 'Pesanan tidak ditemukan');
@@ -482,10 +503,11 @@ function payOrder(orderId, payments, staff) {
     if (!Array.isArray(payments) || !payments.length) throw err(400, 'Metode pembayaran belum dipilih');
     const list = payments.slice(0, 5).map((p) => ({ method: str(p.method, 30) || 'Tunai', amount: Math.max(0, int(p.amount)), ref: str(p.ref, 60) }));
     const paid = list.reduce((a, b) => a + b.amount, 0);
-    if (paid < o.total) throw err(400, `Pembayaran kurang Rp${(o.total - paid).toLocaleString('id-ID')}`);
+    const tip = S().tip_enabled === '1' ? Math.max(0, Math.min(o.total, int(tipIn))) : 0;
+    if (paid < o.total + tip) throw err(400, `Pembayaran kurang Rp${(o.total + tip - paid).toLocaleString('id-ID')}`);
     const nonCash = list.filter((p) => p.method !== 'Tunai').reduce((a, b) => a + b.amount, 0);
-    if (nonCash > o.total) throw err(400, 'Pembayaran non-tunai melebihi total tagihan');
-    const change = paid - o.total;
+    if (nonCash > o.total + tip) throw err(400, 'Pembayaran non-tunai melebihi total tagihan');
+    const change = paid - o.total - tip;
     const saldo = list.filter((p) => p.method === 'Saldo').reduce((a, b) => a + b.amount, 0);
     if (saldo) {
       const ph = (o.customer_phone || '').replace(/\D/g, '');
@@ -497,6 +519,7 @@ function payOrder(orderId, payments, staff) {
     }
     const shift = currentShift();
     const ts = nowStr();
+    if (tip) run('UPDATE orders SET tip = ? WHERE id = ?', tip, orderId);
     run(`UPDATE orders SET payment_status='paid', paid_amount=?, change_amount=?, payments=?, payment_method=?, paid_at=?,
       cashier_id=?, shift_id=?, updated_at=? WHERE id=?`, paid, change, JSON.stringify(list),
       [...new Set(list.map((p) => p.method))].join(' + '), ts, staff?.id || null, shift?.id || null, ts, orderId);
@@ -814,7 +837,7 @@ route('POST', '/api/orders/:id/accept', STAFF, ({ params, staff }) => {
   emitOrder(id); return full;
 });
 route('POST', '/api/orders/:id/pay', STAFF, ({ params, body, staff }) => {
-  const id = int(params.id); payOrder(id, body.payments, staff); emitOrder(id); return getOrder(id);
+  const id = int(params.id); payOrder(id, body.payments, staff, body.tip); emitOrder(id); return getOrder(id);
 });
 // Sinkronisasi transaksi yang dibuat saat kasir offline. Idempoten berdasarkan client_ref.
 route('POST', '/api/orders/sync', STAFF, ({ body, staff }) => {
@@ -822,7 +845,7 @@ route('POST', '/api/orders/sync', STAFF, ({ body, staff }) => {
   if (!/^[\w-]{8,40}$/.test(ref)) throw err(400, 'client_ref tidak valid');
   const ex = one('SELECT id, payment_status FROM orders WHERE client_ref = ?', ref);
   if (ex) {
-    if (ex.payment_status === 'unpaid' && body.payments) { payOrder(ex.id, body.payments, staff); emitOrder(ex.id); }
+    if (ex.payment_status === 'unpaid' && body.payments) { payOrder(ex.id, body.payments, staff, body.tip); emitOrder(ex.id); }
     return { ...getOrder(ex.id), duplicate: true };
   }
   let id;
@@ -832,7 +855,7 @@ route('POST', '/api/orders/sync', STAFF, ({ body, staff }) => {
     if (again) return { ...getOrder(again.id), duplicate: true };
     throw e;
   }
-  if (body.payments) payOrder(id, body.payments, staff); else if (body.send) tx(() => sendOrder(id));
+  if (body.payments) payOrder(id, body.payments, staff, body.tip); else if (body.send) tx(() => sendOrder(id));
   emitOrder(id);
   return getOrder(id);
 });
@@ -910,11 +933,11 @@ function shiftSummary(s) {
     const pays = parseJSON(o.payments, []);
     let nonCash = 0;
     for (const p of pays) if (p.method !== 'Tunai') { nonCash += p.amount; byMethod[p.method] = (byMethod[p.method] || 0) + p.amount; }
-    const cashPart = o.total - nonCash;
+    const cashPart = o.total + (o.tip || 0) - nonCash; // tip tunai ikut masuk laci
     if (cashPart > 0) { cash += cashPart; byMethod.Tunai = (byMethod.Tunai || 0) + cashPart; }
   }
   const refunds = one(`SELECT COUNT(*) n, COALESCE(SUM(total),0) t FROM orders WHERE shift_id = ? AND payment_status = 'refunded'`, s.id);
-  return { transactions: orders.length, sales: orders.reduce((a, b) => a + b.total, 0), cash_sales: cash,
+  return { transactions: orders.length, sales: orders.reduce((a, b) => a + b.total, 0), cash_sales: cash, tips: orders.reduce((a, b) => a + (b.tip || 0), 0),
     cash_in: cin, cash_out: cout, cash_moves: moves,
     expected_cash: s.opening_cash + cash + cin - cout, by_method: byMethod, refunds, staff_name: one('SELECT name FROM staff WHERE id = ?', s.staff_id)?.name };
 }
@@ -948,9 +971,14 @@ route('POST', '/api/public/orders', null, ({ body, req }) => {
     const p = cat.get(int(it.product_id));
     if (!p || p.sold_out || (p.track_stock && p.stock < int(it.qty, 1))) throw err(400, `${p?.name || 'Produk'} sedang ${p?.off_schedule ? 'di luar jam tersedia' : 'habis'}`);
   }
-  const otype = table ? 'dine_in' : kiosk && body.type === 'dine_in' ? 'dine_in' : 'take_away';
+  const wantsDelivery = !table && !kiosk && body.type === 'delivery' && s.delivery_enabled === '1';
+  if (wantsDelivery && (str(body.delivery_address, 300).length < 8 || str(body.customer_phone).replace(/\D/g, '').length < 9)) throw err(400, 'Isi alamat lengkap & no. WhatsApp untuk pesan antar');
+  if (body.pickup_at && !/^\d{2}:\d{2}$/.test(body.pickup_at)) throw err(400, 'Jam ambil tidak valid');
+  if (body.pickup_at && s.preorder_enabled !== '1') throw err(400, 'Pre-order sedang tidak aktif');
+  const otype = table ? 'dine_in' : kiosk && body.type === 'dine_in' ? 'dine_in' : wantsDelivery ? 'delivery' : 'take_away';
   const id = upsertOrder(null, { items, type: otype, table_id: table?.id, customer_name: body.customer_name,
-    customer_phone: body.customer_phone, note: body.note }, { source: kiosk ? 'kiosk' : 'self', status: 'pending' });
+    customer_phone: body.customer_phone, note: body.note, delivery_address: body.delivery_address, pickup_at: otype === 'take_away' ? body.pickup_at : '' },
+    { source: kiosk ? 'kiosk' : 'self', status: 'pending' });
   if (s.self_order_mode === 'auto') tx(() => sendOrder(id));
   emitOrder(id, { new_self_order: true, table: table?.name || null });
   const created = getOrder(id);
@@ -967,6 +995,7 @@ function publicOrder(code) {
     type: o.type, table_name: o.table_name, customer_name: o.customer_name, created_at: o.created_at, ahead,
     subtotal: o.subtotal, discount: o.discount, promo_discount: o.promo_discount, promo_name: o.promo_name, points_discount: o.points_discount,
     points_earned: o.points_earned, service: o.service, tax: o.tax, total: o.total, cancel_reason: o.cancel_reason,
+    delivery_fee: o.delivery_fee, delivery_status: o.delivery_status, delivery_address: o.delivery_address, pickup_at: o.pickup_at, tip: o.tip,
     items: o.items.map((i) => ({ product_id: i.product_id, name: i.name, qty: i.qty, options: i.options, note: i.note, subtotal: i.subtotal })) };
 }
 route('GET', '/api/public/orders/:code', null, ({ params }) => publicOrder(params.code));
@@ -1133,7 +1162,7 @@ route('GET', '/api/admin/reports', MGR, ({ query }) => {
   const W = `payment_status = 'paid' AND substr(paid_at,1,10) BETWEEN ? AND ?`;
   const summary = one(`SELECT COUNT(*) AS transactions, COALESCE(SUM(total),0) AS net, COALESCE(SUM(subtotal),0) AS gross,
     COALESCE(SUM(discount + promo_discount + points_discount),0) AS discount, COALESCE(SUM(promo_discount),0) AS promo,
-    COALESCE(SUM(points_discount),0) AS points, COALESCE(SUM(tax),0) AS tax, COALESCE(SUM(service),0) AS service FROM orders WHERE ${W}`, from, to);
+    COALESCE(SUM(points_discount),0) AS points, COALESCE(SUM(tip),0) AS tips, COALESCE(SUM(delivery_fee),0) AS delivery, COALESCE(SUM(tax),0) AS tax, COALESCE(SUM(service),0) AS service FROM orders WHERE ${W}`, from, to);
   summary.cogs = one(`SELECT COALESCE(SUM(i.cost * i.qty),0) c FROM order_items i JOIN orders o ON o.id = i.order_id WHERE ${W.replace(/payment_status|paid_at/g, (m) => 'o.' + m)}`, from, to).c;
   summary.profit = summary.gross - summary.discount - summary.cogs;
   summary.avg = summary.transactions ? Math.round(summary.net / summary.transactions) : 0;
@@ -1280,6 +1309,8 @@ if (S().setup_done === '1' && S().app_version !== APP_VERSION) {
   try { const n = hooks.backupNow?.('preupdate'); if (n) console.log(`  💾 Backup sebelum update ${S().app_version || 'lama'} → ${APP_VERSION}: ${n}`); } catch (e) { console.error('[backup]', e.message); }
   setSettings({ app_version: APP_VERSION });
 } else if (S().setup_done !== '1') setSettings({ app_version: APP_VERSION });
+require('./lib/features3')({ one, all, run, tx, route, err, int, str, S, broadcast, nowStr, localDate, randCode, randToken, hydrate, getOrder, audit,
+  pushToRoles, pushToOrder, parseJSON, emitOrder, hooks, baseUrl, MGR, STAFF, clientIp: (r) => clientIp(r) });
 require('./lib/features2')({ db, one, all, run, tx, route, err, int, str, S, setSettings, broadcast, nowStr, localDate, randCode, randToken,
   hydrate, getOrder, audit, requireApproval, isMgrRole, currentShift, hashPin, pushToRoles, parseJSON, emitOrder, recalcWithInput, MGR, STAFF, clientIp });
 
@@ -1361,6 +1392,8 @@ const handler = async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/x-x509-ca-cert', 'Content-Disposition': 'attachment; filename="effixia-ca.crt"' });
     return res.end(fs.readFileSync(f));
   }
+  const short = /^\/(r|m)\/([A-Za-z0-9]{6,16})$/.exec(p);
+  if (short) { res.writeHead(302, { Location: `/${short[1]}/?${short[1] === 'r' ? 'c' : 't'}=${short[2]}` }); return res.end(); }
   if (p === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
   if (p === '/api/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });

@@ -65,7 +65,7 @@
    * @param o.voucher   objek voucher (sudah divalidasi) atau null
    * @param o.points    jumlah poin yang ditukar
    */
-  function totals({ items = [], promos = [], settings = {}, manual = {}, voucher = null, points = 0, date = new Date() }) {
+  function totals({ items = [], promos = [], settings = {}, manual = {}, voucher = null, points = 0, date = new Date(), delivery = null }) {
     const subtotal = items.reduce((a, i) => a + i.unit_price * i.qty, 0);
     const bp = bestPromo(items, promos, date);
     const promo_discount = bp ? Math.min(bp.amount, subtotal) : 0;
@@ -88,10 +88,12 @@
     const base = after2 - points_discount;
     const service = Math.round((base * Number(settings.service_percent || 0)) / 100);
     const tax = Math.round(((base + service) * Number(settings.tax_percent || 0)) / 100);
-    let total = base + service + tax;
+    // ongkir toko (tidak kena pajak/service); gratis bila belanja setelah diskon ≥ batas
+    const delivery_fee = delivery && delivery.fee > 0 && !(delivery.free_min > 0 && base >= delivery.free_min) ? Math.round(delivery.fee) : 0;
+    let total = base + service + tax + delivery_fee;
     const r = Number(settings.rounding || 0);
     if (r > 0) total = Math.round(total / r) * r;
-    return { subtotal, promo_discount, promo_name: bp && promo_discount ? bp.promo.name : '', promo_id: bp?.promo.id || null,
+    return { delivery_fee, subtotal, promo_discount, promo_name: bp && promo_discount ? bp.promo.name : '', promo_id: bp?.promo.id || null,
       discount, points_redeemed: points_discount ? pts : 0, points_discount, service, tax, total, voucher_error };
   }
   /** deskripsi singkat promo untuk ditampilkan */

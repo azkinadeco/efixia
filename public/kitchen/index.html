@@ -128,7 +128,7 @@
     let lastBatch = 0;
     return `<div class="ticket ${o.kitchen_status} ${late ? 'late' : ''}" data-id="${o.id}">
       <div class="th"><span class="qn">${esc(o.queue_label || '#' + o.code)}</span><span style="font-weight:700;opacity:.9">${o.table_name ? '🪑 ' + esc(o.table_name) : ORDER_TYPE_SHORT[o.type]}</span><span class="timer">${mins}′</span></div>
-      <div class="meta"><span class="badge">${ORDER_TYPE_SHORT[o.type]}</span>${o.customer_name ? `<span class="badge">👤 ${esc(o.customer_name)}</span>` : ''}${o.source === 'self' ? '<span class="badge badge-info">📱 Online</span>' : ''}<span class="badge">${fmtTime(o.sent_at)}</span></div>
+      <div class="meta"><span class="badge">${ORDER_TYPE_SHORT[o.type]}</span>${o.customer_name ? `<span class="badge">👤 ${esc(o.customer_name)}</span>` : ''}${o.source === 'self' ? '<span class="badge badge-info">📱 Online</span>' : o.source === 'kiosk' ? '<span class="badge badge-info">🖥 Kiosk</span>' : ''}<span class="badge">${fmtTime(o.sent_at)}</span>${o.pickup_at ? `<span class="badge badge-warn" style="font-size:13px">⏰ Ambil ${esc(o.pickup_at)}</span>` : ''}${o.type === 'delivery' ? `<span class="badge badge-warn">🛵 ${o.channel ? esc(o.channel) : 'Antar'}</span>` : ''}</div>
       ${o.note ? `<div class="onote">📝 ${esc(o.note)}</div>` : ''}
       <div class="kitems">${items.map((i) => {
         const sep = o.batch > 1 && i.batch !== lastBatch && i.batch > 1 ? `<div class="batch-sep">＋ TAMBAHAN #${i.batch - 1}</div>` : '';

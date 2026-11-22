@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <meta name="theme-color" content="#f6f7f9">
+  <title>Struk</title>
+  <link rel="stylesheet" href="/assets/core.css">
+  <style>
+    body { background: var(--bg); }
+    .wrap { max-width: 440px; margin: 0 auto; padding: calc(20px + env(safe-area-inset-top)) 16px 40px; }
+    .rc { background: var(--card); border: 1px solid var(--line); border-radius: 22px; overflow: hidden; box-shadow: var(--shadow); }
+    .rc-head { padding: 22px 20px 18px; text-align: center; background: linear-gradient(140deg, var(--brand), color-mix(in srgb, var(--brand) 55%, #ff7a3d)); color: #fff; }
+    .rc-head .lg { width: 52px; height: 52px; border-radius: 16px; background: rgba(255,255,255,.2); display: inline-flex; align-items: center; justify-content: center; font-size: 28px; }
+    .rc-head h1 { font-size: 20px; margin-top: 8px; }
+    .rc-total { font-size: 34px; font-weight: 800; letter-spacing: -.02em; margin-top: 10px; }
+    .rc-body { padding: 16px 20px 20px; }
+    .ln { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 14px; }
+    .ln span:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .it { padding: 10px 0; border-bottom: 1px dashed var(--line); }
+    .it:last-child { border-bottom: 0; }
+    .muted2 { color: var(--ink-3); font-size: 12.5px; }
+    .sep { border-top: 1px dashed var(--line); margin: 10px 0; }
+    .stamp { display: inline-block; border: 2px solid var(--ok); color: var(--ok); border-radius: 10px; padding: 4px 12px; font-weight: 800; transform: rotate(-4deg); margin-top: 6px; }
+    .stamp.ref { border-color: var(--bad); color: var(--bad); }
+    @media print { body * { visibility: visible !important; } .no-print { display: none !important; } .rc { box-shadow: none; border: 0; } body { background: #fff; } }
+  </style>
+</head>
+<body>
+  <div class="wrap" id="app"><div class="empty" style="padding-top:30vh"><div class="spinner" style="margin:auto"></div></div></div>
+  <script src="/assets/core.js"></script>
+  <script src="/assets/icons.js"></script>
+  <script>
+    (async () => {
+      const code = new URLSearchParams(location.search).get('c') || '';
+      let r;
+      try { r = await api.get('/api/public/receipt/' + encodeURIComponent(code)); }
+      catch (e) { $('#app').innerHTML = `<div class="empty" style="padding-top:25vh"><div class="ico">🧾</div><h2>Struk tidak ditemukan</h2><div>${esc(e.message)}</div></div>`; return; }
+      applyTheme(r.store.theme); document.title = `Struk ${r.code} · ${r.store.name}`;
+      const L = (a, b, cls = '') => `<div class="ln ${cls}"><span>${a}</span><span>${b}</span></div>`;
+      $('#app').innerHTML = `<div class="rc">
+        <div class="rc-head"><div class="lg">${esc(r.store.logo || '🧾')}</div><h1>${esc(r.store.name)}</h1>
+          <div style="opacity:.9;font-size:13px">${esc([r.store.address, r.store.phone].filter(Boolean).join(' · '))}</div>
+          <div class="rc-total">${rp(r.total + (r.tip || 0))}</div>
+          <div style="opacity:.9;font-size:13px">${esc(fmtDateTime(r.paid_at))} · ${esc(r.payment_method)}</div>
+          ${r.payment_status === 'refunded' ? '<div class="stamp ref" style="background:#fff">REFUND</div>' : ''}</div>
+        <div class="rc-body">
+          <div class="muted2" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px"><span>No. <b>${esc(r.code)}</b>${r.queue_label ? ' · Antrian <b>' + esc(r.queue_label) + '</b>' : ''}</span><span>${esc(ORDER_TYPE[r.type] || r.type)}${r.table_name ? ' · ' + esc(r.table_name) : ''}</span></div>
+          ${r.customer_name ? `<div class="muted2" style="margin-top:2px">Pelanggan: ${esc(r.customer_name)}${r.cashier ? ' · Kasir: ' + esc(r.cashier) : ''}</div>` : ''}
+          <div class="sep"></div>
+          ${r.items.map((i) => `<div class="it"><div class="ln" style="padding:0"><span><b>${i.qty}×</b> ${esc(i.name)}</span><span>${rp(i.subtotal)}</span></div>
+            ${i.options?.length ? `<div class="muted2">${esc(i.options.map((o) => o.choice).join(', '))}</div>` : ''}${i.disc_pct ? `<div class="muted2" style="color:var(--ok)">diskon ${i.disc_pct}%</div>` : ''}</div>`).join('')}
+          <div class="sep"></div>
+          ${L('Subtotal', rp(r.subtotal))}
+          ${r.promo_discount ? L('Promo ' + esc(r.promo_name || ''), '−' + rp(r.promo_discount)) : ''}${r.discount ? L('Diskon' + (r.voucher_code ? ' (' + esc(r.voucher_code) + ')' : ''), '−' + rp(r.discount)) : ''}
+          ${r.points_discount ? L(`Tukar ${r.points_redeemed} poin`, '−' + rp(r.points_discount)) : ''}${r.service ? L('Service', rp(r.service)) : ''}${r.tax ? L(esc(r.store.tax_label || 'Pajak'), rp(r.tax)) : ''}
+          ${r.delivery_fee ? L('Ongkos kirim', rp(r.delivery_fee)) : ''}
+          ${L('<b>Total</b>', `<b>${rp(r.total)}</b>`)}${r.tip ? L('Tip', rp(r.tip)) : ''}
+          ${(r.payments || []).map((p) => L(esc(p.method), rp(p.amount))).join('')}${r.change_amount ? L('Kembali', rp(r.change_amount)) : ''}
+          ${r.points_earned ? `<div class="notify-on" style="margin-top:12px;padding:10px;border-radius:12px;background:var(--ok-50);color:var(--ok);font-weight:700;text-align:center">⭐ +${r.points_earned} poin member</div>` : ''}
+          <div class="center muted2" style="margin-top:14px">${esc(r.store.footer || 'Terima kasih!')}</div>
+        </div></div>
+        <div class="col no-print" style="margin-top:14px">
+          ${r.member_token ? `<a class="btn btn-primary btn-lg btn-block" href="/m/?t=${esc(r.member_token)}">💳 Lihat kartu member & poin</a>` : ''}
+          <button class="btn btn-block" onclick="window.print()">🖨 Simpan / cetak struk</button>
+          ${navigator.share ? '<button class="btn btn-block" id="sh">⬆ Bagikan</button>' : ''}
+        </div>
+        <div class="center muted2 no-print" style="margin-top:14px">Struk digital · Effixia POS</div>`;
+      $('#sh') && ($('#sh').onclick = () => navigator.share({ title: `Struk ${r.store.name}`, url: location.href }).catch(() => { }));
+    })();
+  </script>
+</body>
+</html>

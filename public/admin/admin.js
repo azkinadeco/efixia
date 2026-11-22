@@ -8,7 +8,7 @@ const dateAdd = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.get
 const pct = (a, b) => (b ? Math.round(((a - b) / b) * 100) : a ? 100 : 0);
 
 const PAGES = [
-  ['dashboard', '📊', 'Dashboard'], ['sep', 'Katalog'], ['products', '🍔', 'Produk'], ['categories', '🗂️', 'Kategori'], ['vouchers', '🏷️', 'Voucher'], ['promos', '🎁', 'Promo Otomatis'], ['inventory', '📦', 'Bahan & Stok'],
+  ['dashboard', '📊', 'Dashboard'], ['sep', 'Katalog'], ['products', '🍔', 'Produk'], ['categories', '🗂️', 'Kategori'], ['vouchers', '🏷️', 'Voucher'], ['promos', '🎁', 'Promo Otomatis'], ['inventory', '📦', 'Bahan & Stok'], ['purchasing', '🧾', 'Supplier & PO'],
   ['sep', 'Operasional'], ['tables', '🪑', 'Meja & QR Order'], ['staff', '👥', 'Staf & Akses'], ['customers', '⭐', 'Pelanggan'], ['attendance', '⏱', 'Absensi Staf'],
   ['sep', 'Analitik'], ['reports', '📈', 'Laporan'], ['analytics', '🧠', 'Analitik'], ['reviews', '💬', 'Ulasan'], ['audit', '🛡️', 'Log Aktivitas'], ['sep', 'Sistem'], ['settings', '⚙️', 'Pengaturan'], ['backup', '💾', 'Backup & Data'], ['system', '🖥', 'Status Sistem'],
 ];
@@ -57,7 +57,7 @@ function route() {
   const page = (location.hash.match(/^#\/(\w+)/) || [])[1] || 'dashboard';
   $$('.side a.nav').forEach((a) => a.classList.toggle('active', a.dataset.p === page));
   $('#side').classList.remove('open');
-  const fn = { dashboard, products, categories, vouchers, tables, staff, customers, reports, settings, promos, inventory, audit, backup, attendance, reviews, analytics, system }[page] || dashboard;
+  const fn = { dashboard, products, categories, vouchers, tables, staff, customers, reports, settings, promos, inventory, audit, backup, attendance, reviews, analytics, system, purchasing }[page] || dashboard;
   $('#main').innerHTML = '<div class="empty"><div class="spinner" style="margin:auto"></div></div>';
   fn($('#main')).catch((e) => { $('#main').innerHTML = `<div class="empty"><div class="ico">⚠️</div>${esc(e.message)}</div>`; });
   scrollTo(0, 0);
@@ -294,7 +294,7 @@ async function tables(el) {
   const r = await api.get('/api/admin/table-links');
   const qr = (u) => `/api/qr?text=${encodeURIComponent(u)}`;
   const local = /localhost|127\.0\.0\.1/.test(r.base);
-  el.innerHTML = head('Meja & QR Order', '<button class="btn" id="print">🖨 Cetak semua QR</button><button class="btn btn-primary" id="add">＋ Meja</button>') + `
+  el.innerHTML = head('Meja & QR Order', '<button class="btn" id="poster">🪧 Poster meja</button><button class="btn" id="print">🖨 Cetak semua QR</button><button class="btn btn-primary" id="add">＋ Meja</button>') + `
     <div class="card card-pad" style="margin-bottom:14px;${local ? 'border-color:var(--warn);background:var(--warn-50)' : ''}">
       <b>🔗 Alamat QR: <span style="font-family:monospace">${esc(r.base)}</span></b>
       <div class="muted small" style="margin-top:4px">${local ? '⚠ Alamat ini hanya bisa dibuka dari komputer ini. ' : ''}Pelanggan harus terhubung ke WiFi yang sama, atau set <b>URL publik</b> (domain/hosting) di <a href="#/settings">Pengaturan</a> agar bisa diakses dari internet.</div>
@@ -317,6 +317,7 @@ async function tables(el) {
   $$('[data-ed]').forEach((b) => (b.onclick = () => edit(r.tables.find((x) => x.id === +b.dataset.ed))));
   $$('[data-del]').forEach((b) => (b.onclick = async () => { if (await confirmDialog('Hapus meja ini? QR lama tidak akan berlaku lagi.', { danger: true, ok: 'Hapus' })) { await api.del('/api/admin/tables/' + b.dataset.del); route(); } }));
   $$('[data-copy]').forEach((b) => (b.onclick = () => { navigator.clipboard?.writeText(b.dataset.copy).then(() => toast('Link disalin', 'ok')).catch(() => prompt('Salin link:', b.dataset.copy)); }));
+  $('#poster').onclick = () => qrPosters(r);
   $('#print').onclick = () => printHTML(`<div class="print-qr">${[{ name: 'Takeaway', url: r.takeaway }, ...r.tables].map((t) => `<div class="pq"><div style="font-size:14pt;font-weight:800">${esc(A.settings.store_name)}</div><img src="${qr(t.url)}"><div style="font-size:22pt;font-weight:800">${esc(t.name)}</div><div style="font-size:11pt">Scan untuk lihat menu & pesan 📱</div></div>`).join('')}</div>`);
 }
 
@@ -395,7 +396,7 @@ async function reports(el) {
   el.innerHTML = head('Laporan Penjualan', '<button class="btn" id="csv">⬇ Export CSV</button>') + `
     <div class="row wrap" style="margin-bottom:14px"><div class="seg" id="rg">${Object.entries(RANGES).map(([k, v]) => `<button data-r="${k}" class="${st.range === k ? 'active' : ''}">${v}</button>`).join('')}</div>
       <input type="date" class="input" id="rf" value="${st.from}" style="width:auto"><span class="muted">s/d</span><input type="date" class="input" id="rt" value="${st.to}" style="width:auto"></div>
-    <div class="kpis">${tile('Penjualan bersih', rp(s.net))}${tile('Penjualan kotor', rp(s.gross))}${tile('Diskon', rp(s.discount), 'down')}${tile('Pajak', rp(s.tax))}${tile('Service', rp(s.service))}
+    <div class="kpis">${tile('Penjualan bersih', rp(s.net))}${tile('Penjualan kotor', rp(s.gross))}${tile('Diskon', rp(s.discount), 'down')}${tile('Pajak', rp(s.tax))}${tile('Service', rp(s.service))}${s.delivery ? tile('Ongkir', rp(s.delivery)) : ''}${s.tips ? tile('Tip', rp(s.tips)) : ''}
       ${tile('HPP (modal)', rp(s.cogs))}${tile('Laba kotor', rp(s.profit), 'up')}${tile('Transaksi', fmtNum(s.transactions))}${tile('Item terjual', fmtNum(s.items_sold))}${tile('Refund', `${r.refunds.n} · ${rp(r.refunds.total)}`)}${tile('Dibatalkan', `${r.cancelled.n} · ${rp(r.cancelled.total)}`)}</div>
     <div class="seg" id="tabs" style="margin-bottom:12px;flex-wrap:wrap">${Object.entries(TABS).map(([k, v]) => `<button data-t="${k}" class="${st.tab === k ? 'active' : ''}">${v}</button>`).join('')}</div>
     <div class="card tbl-wrap" id="rtab"><div class="empty"><div class="spinner" style="margin:auto"></div></div></div>`;
@@ -481,6 +482,15 @@ async function settings(el) {
     <div class="card form-sec"><h3>⭐ Loyalti Member</h3><p>Poin otomatis dari no. WhatsApp pelanggan, bisa ditukar jadi potongan.</p>
       <div class="grid-3">${inp('points_value', 'Nilai 1 poin saat ditukar (Rp)', 'inputmode="numeric"', '1 poin = Rp' + fmtNum(s.points_value) + ' · cashback ≈ ' + (s.points_per_amount ? Math.round((+s.points_value / +s.points_per_amount) * 1000) / 10 : 0) + '%')}
         ${inp('tier_silver', '🥈 Silver mulai belanja (Rp)', 'inputmode="numeric"')}${inp('tier_gold', '🥇 Gold mulai belanja (Rp)', 'inputmode="numeric"')}</div>
+    </div>
+    <div class="card form-sec"><h3>🛵 Pesan-Antar Toko & Pre-Order</h3><p>Pelanggan bisa minta diantar atau memilih jam ambil dari menu online.</p>
+      ${tog('delivery_enabled', 'Terima pesan-antar sendiri', 'Pelanggan isi alamat di menu online; kasir bisa pilih Delivery › Langsung')}
+      <div class="grid-3" style="margin-top:8px">${inp('delivery_fee', 'Ongkos kirim flat (Rp)', 'inputmode="numeric"')}${inp('delivery_free_min', 'Gratis ongkir mulai belanja (Rp, 0 = tidak ada)', 'inputmode="numeric"')}${inp('delivery_area', 'Area antar', 'placeholder="mis. radius 3 km dari toko"')}</div>
+      ${tog('preorder_enabled', 'Pre-order jam ambil', 'Pelanggan takeaway bisa memilih jam ambil; tampil di kasir & layar dapur')}
+    </div>
+    <div class="card form-sec"><h3>💝 Tip & 📶 WiFi</h3><p>Tip opsional saat pembayaran; info WiFi tampil di menu meja & poster QR.</p>
+      ${tog('tip_enabled', 'Aktifkan tip di pembayaran', 'Kasir bisa menambahkan tip 5/10/15% atau nominal; tercatat di laporan & kas shift')}
+      <div class="grid-2" style="margin-top:8px">${inp('wifi_name', 'Nama WiFi')}${inp('wifi_pass', 'Kata sandi WiFi')}</div>
     </div>
     <div class="card form-sec"><h3>🛵 Harga Ojek Online</h3><p>Markup otomatis saat kasir memilih pesanan Delivery › GoFood / GrabFood / ShopeeFood (menutup komisi aplikasi). Dibulatkan ke Rp100.</p>
       <div class="grid-3" id="chan">${['gofood', 'grabfood', 'shopeefood'].map((k) => `<div class="field"><label>${{ gofood: 'GoFood', grabfood: 'GrabFood', shopeefood: 'ShopeeFood' }[k]} (+%)</label><input class="input" data-ch="${k}" inputmode="numeric" value="${(() => { try { return JSON.parse(s.channel_markup || '{}')[k] ?? 0; } catch { return 0; } })()}"></div>`).join('')}</div>
@@ -918,4 +928,108 @@ async function system(el) {
     if (v === false) return;
     try { const r = await api.post('/api/admin/reset', { mode: all ? 'all' : 'transactions', confirm: v }); toast('Data dihapus · backup: ' + (r.backup || '-'), 'ok'); route(); } catch (e) { toast(e.message, 'bad'); }
   }));
+}
+
+// ================================================================ POSTER QR MEJA
+function qrPosters(r) {
+  const s = A.settings;
+  const qr = (u) => '/api/qr?text=' + encodeURIComponent(u);
+  openModal({
+    title: '🪧 Poster QR siap cetak', size: 'wide',
+    body: `<p class="muted" style="margin-top:0">Pilih model, lalu cetak di kertas A4 (bisa dipotong). Info WiFi diambil dari Pengaturan.</p>
+      <div class="seg full" id="pt"><button data-t="tent" class="active">⛺ Tent card (dilipat)</button><button data-t="card">🃏 Kartu A6 (4/lembar)</button><button data-t="sticker">🏷 Stiker kecil (8/lembar)</button></div>
+      <div class="field" style="margin-top:12px"><label>Teks ajakan</label><input class="input" id="pt-cta" value="Scan untuk lihat menu & pesan"></div>
+      <label class="row" style="margin-top:10px"><input type="checkbox" id="pt-take" checked> Sertakan QR takeaway / umum</label>`,
+    foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" id="pt-go">🖨 Cetak</button>',
+    onMount: (el, m) => {
+      let t = 'tent';
+      $$('#pt button', el).forEach((b) => (b.onclick = () => { t = b.dataset.t; $$('#pt button', el).forEach((x) => x.classList.toggle('active', x === b)); }));
+      $('#pt-go', el).onclick = () => {
+        const cta = esc($('#pt-cta', el).value);
+        const list = [...($('#pt-take', el).checked ? [{ name: 'Takeaway', url: r.takeaway }] : []), ...r.tables];
+        const wifi = s.wifi_name ? `<div class="pw">📶 ${esc(s.wifi_name)}${s.wifi_pass ? ' · ' + esc(s.wifi_pass) : ''}</div>` : '';
+        const one = (x, big) => `<div class="pc ${t}"><div class="pl">${esc(s.logo_emoji || '')}</div><div class="ps">${esc(s.store_name)}</div>
+          <img src="${qr(x.url)}"><div class="pt">${esc(x.name)}</div>${big ? `<div class="pa">${cta}</div>${wifi}` : ''}</div>`;
+        const css = `<style>.posters{width:210mm;display:grid;gap:4mm;padding:6mm;box-sizing:border-box;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#111}
+          .posters.tent{grid-template-columns:1fr}.posters.card{grid-template-columns:1fr 1fr}.posters.sticker{grid-template-columns:1fr 1fr 1fr 1fr}
+          .pc{border:1.5px dashed #999;border-radius:5mm;text-align:center;padding:6mm 4mm;break-inside:avoid;box-sizing:border-box}
+          .pc.tent{height:135mm;display:grid;grid-template-rows:1fr 1fr}.pc.tent .half{display:flex;flex-direction:column;align-items:center;justify-content:center}
+          .pc.tent .half.flip{transform:rotate(180deg);border-bottom:1px dotted #bbb}
+          .pl{font-size:22pt}.ps{font-weight:800;font-size:13pt}.pt{font-weight:800;font-size:20pt;margin-top:1mm}.pa{font-size:10pt;margin-top:1mm}.pw{font-size:9pt;margin-top:2mm;color:#444}
+          .pc img{width:48mm;height:48mm;margin:2mm auto}.pc.sticker img{width:30mm;height:30mm}.pc.sticker .pt{font-size:12pt}.pc.sticker .ps{font-size:8pt}.pc.sticker .pl{font-size:12pt}</style>`;
+        const body = t === 'tent'
+          ? list.map((x) => `<div class="pc tent"><div class="half flip">${one(x, true).replace(/^<div class="pc tent">|<\/div>$/g, '')}</div><div class="half">${one(x, true).replace(/^<div class="pc tent">|<\/div>$/g, '')}</div></div>`).join('')
+          : list.map((x) => one(x, t === 'card')).join('');
+        printHTML(`${css}<div class="posters ${t}">${body}</div>`);
+        m.close();
+      };
+    },
+  });
+}
+
+// ================================================================ SUPPLIER & PURCHASE ORDER
+async function purchasing(el) {
+  const [sups, pos, sug, ings] = await Promise.all([api.get('/api/admin/suppliers'), api.get('/api/admin/po'), api.get('/api/admin/po/suggest'), api.get('/api/admin/ingredients')]);
+  const ST = { draft: ['Draf', ''], sent: ['Dikirim', 'badge-info'], received: ['Diterima', 'badge-ok'], cancelled: ['Batal', 'badge-bad'] };
+  const wa = (phone, text) => { let p = String(phone || '').replace(/\D/g, ''); if (p.startsWith('0')) p = '62' + p.slice(1); return `https://wa.me/${p}?text=${encodeURIComponent(text)}`; };
+  el.innerHTML = head('Supplier & Purchase Order', '<button class="btn" id="sp-add">＋ Supplier</button><button class="btn btn-primary" id="po-add">＋ Buat PO</button>') + `
+    ${sug.length ? `<div class="card card-pad" style="margin-bottom:14px;border-color:var(--warn);background:var(--warn-50)"><div class="row between wrap"><div><b>⚠️ ${sug.length} bahan di bawah stok minimum</b>
+      <div class="small muted">${sug.map((x) => `${esc(x.name)} (${Math.round(x.stock * 100) / 100}/${x.min_stock} ${esc(x.unit)})`).join(' · ')}</div></div><button class="btn btn-primary btn-sm" id="po-auto">Buat PO otomatis</button></div></div>` : ''}
+    <div class="cards2"><div class="card tbl-wrap"><table class="tbl"><thead><tr><th>No. PO</th><th>Supplier</th><th>Status</th><th class="num">Total</th><th></th></tr></thead><tbody>
+      ${pos.map((p) => `<tr><td><b>${esc(p.code)}</b><div class="muted small">${fmtDateTime(p.created_at)} · ${p.items.length} bahan</div></td><td>${esc(p.supplier?.name || '-')}</td>
+        <td><span class="badge ${ST[p.status][1]}">${ST[p.status][0]}</span></td><td class="num">${rp(p.total)}</td><td style="text-align:right;white-space:nowrap"><button class="btn btn-sm" data-po="${p.id}">Buka</button></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Belum ada PO</td></tr>'}</tbody></table></div>
+      <div class="card card-pad"><h3>🏪 Supplier</h3>${sups.map((x) => `<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line-2)"><div><b>${esc(x.name)}</b><div class="muted small">${esc(x.phone || '-')}${x.note ? ' · ' + esc(x.note) : ''}</div></div><button class="btn btn-sm btn-ghost" data-sp="${x.id}">Edit</button></div>`).join('') || '<div class="muted small">Belum ada supplier</div>'}</div></div>`;
+  const editSup = (x) => openModal({
+    title: x ? 'Edit Supplier' : 'Supplier Baru',
+    body: `<div class="col"><div class="field"><label>Nama</label><input class="input" id="s-n" value="${esc(x?.name || '')}" autofocus></div><div class="field"><label>No. WhatsApp</label><input class="input" id="s-p" value="${esc(x?.phone || '')}" inputmode="tel"></div><div class="field"><label>Catatan</label><input class="input" id="s-no" value="${esc(x?.note || '')}" placeholder="mis. kirim Senin & Kamis"></div></div>`,
+    foot: `${x ? '<button class="btn btn-ghost" id="s-del" style="color:var(--bad)">Hapus</button><div class="grow"></div>' : ''}<button class="btn" data-close>Batal</button><button class="btn btn-primary" id="s-ok">Simpan</button>`,
+    onMount: (m, h) => {
+      $('#s-ok', m).onclick = async () => { const b = { name: $('#s-n', m).value, phone: $('#s-p', m).value, note: $('#s-no', m).value }; try { x ? await api.put('/api/admin/suppliers/' + x.id, b) : await api.post('/api/admin/suppliers', b); h.close(); route(); } catch (e) { toast(e.message, 'bad'); } };
+      if ($('#s-del', m)) $('#s-del', m).onclick = async () => { await api.del('/api/admin/suppliers/' + x.id); h.close(); route(); };
+    },
+  });
+  const newPO = (pre) => {
+    if (!ings.length) return toast('Tambahkan bahan baku dulu di Bahan & Stok', 'warn');
+    const rows = pre?.length ? pre.map((x) => ({ ...x })) : [{ ingredient_id: ings[0].id, qty: '', unit_cost: ings[0].cost_per_unit }];
+    const m = openModal({
+      title: '🧾 Purchase Order baru', size: 'wide',
+      body: `<div class="field" style="margin-bottom:12px"><label>Supplier</label><select class="input" id="po-s"><option value="">— pilih —</option>${sups.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div><div id="po-rows"></div>
+        <button class="btn btn-sm btn-soft" id="po-row">＋ Bahan</button><div class="field" style="margin-top:12px"><label>Catatan</label><input class="input" id="po-n" placeholder="mis. kirim sebelum jam 9 pagi"></div>`,
+      foot: '<b id="po-t" class="grow"></b><button class="btn" data-close>Batal</button><button class="btn btn-primary" id="po-ok">Simpan PO</button>',
+      onMount: (mel) => {
+        const draw = () => {
+          $('#po-rows', mel).innerHTML = rows.map((r, i) => `<div class="vchoice" data-i="${i}" style="grid-template-columns:1.6fr 1fr 1fr 36px;margin-bottom:6px"><select class="input" data-k="ingredient_id">${ings.map((x) => `<option value="${x.id}" ${x.id === r.ingredient_id ? 'selected' : ''}>${esc(x.name)} (${esc(x.unit)})</option>`).join('')}</select>
+            <input class="input" data-k="qty" inputmode="decimal" placeholder="Jumlah" value="${r.qty}"><input class="input" data-k="unit_cost" inputmode="decimal" placeholder="Harga/satuan" value="${r.unit_cost}"><button class="btn btn-sm btn-ghost btn-icon" data-rm>✕</button></div>`).join('');
+          $('#po-t', mel).textContent = 'Total ' + rp(rows.reduce((a, r) => a + (+r.qty || 0) * (+r.unit_cost || 0), 0));
+          $$('[data-i]', mel).forEach((row) => { const r = rows[+row.dataset.i]; $$('[data-k]', row).forEach((i) => (i.oninput = i.onchange = () => { r[i.dataset.k] = i.dataset.k === 'ingredient_id' ? +i.value : i.value.replace(',', '.'); $('#po-t', mel).textContent = 'Total ' + rp(rows.reduce((a, x) => a + (+x.qty || 0) * (+x.unit_cost || 0), 0)); })); $('[data-rm]', row).onclick = () => { rows.splice(+row.dataset.i, 1); draw(); }; });
+        };
+        $('#po-row', mel).onclick = () => { rows.push({ ingredient_id: ings[0].id, qty: '', unit_cost: ings[0].cost_per_unit }); draw(); };
+        $('#po-ok', mel).onclick = async () => { try { const p = await api.post('/api/admin/po', { supplier_id: $('#po-s', mel).value, note: $('#po-n', mel).value, items: rows }); m.close(); toast('PO ' + p.code + ' dibuat', 'ok'); route(); openPO(p); } catch (e) { toast(e.message, 'bad'); } };
+        draw();
+      },
+    });
+  };
+  const openPO = (p) => openModal({
+    title: `🧾 ${esc(p.code)} <span class="badge ${ST[p.status][1]}">${ST[p.status][0]}</span>`, size: 'wide',
+    body: `<div class="muted small" style="margin-bottom:8px">${esc(p.supplier?.name || 'Tanpa supplier')} · ${fmtDateTime(p.created_at)}${p.received_at ? ' · diterima ' + fmtDateTime(p.received_at) : ''}</div>
+      <div class="card tbl-wrap"><table class="tbl"><thead><tr><th>Bahan</th><th class="num">Jumlah</th><th class="num">Harga</th><th class="num">Subtotal</th></tr></thead><tbody>${p.items.map((x, i) => `<tr><td>${esc(x.name)}</td>
+        <td class="num">${p.status === 'received' || p.status === 'cancelled' ? x.qty + ' ' + esc(x.unit) : `<input class="input" data-q="${i}" value="${x.qty}" style="height:32px;width:90px;text-align:right"> ${esc(x.unit)}`}</td><td class="num">${rp(x.unit_cost)}</td><td class="num">${rp(x.qty * x.unit_cost)}</td></tr>`).join('')}</tbody></table></div>
+      ${p.note ? `<div class="muted small" style="margin-top:8px">Catatan: ${esc(p.note)}</div>` : ''}
+      ${['draft', 'sent'].includes(p.status) ? '<div class="muted small" style="margin-top:8px">Saat barang datang, sesuaikan jumlah aktual lalu tekan <b>Terima barang</b> — stok & harga rata-rata bahan diperbarui otomatis.</div>' : ''}`,
+    foot: `${['draft', 'sent'].includes(p.status) ? '<button class="btn btn-ghost" id="po-x" style="color:var(--bad)">Batalkan</button>' : ''}<div class="grow"></div>
+      ${p.supplier?.phone ? `<a class="btn" id="po-wa" target="_blank" href="${wa(p.supplier.phone, p.wa_text)}">💬 Kirim via WhatsApp</a>` : `<button class="btn" id="po-copy">📋 Salin teks PO</button>`}
+      ${['draft', 'sent'].includes(p.status) ? '<button class="btn btn-ok" id="po-rcv">✓ Terima barang</button>' : ''}`,
+    onMount: (m, h) => {
+      const act = async (a, body = {}) => { try { const x = await api.post(`/api/admin/po/${p.id}/${a}`, body); h.close(); route(); if (a !== 'cancel') toast(a === 'receive' ? 'Barang diterima — stok bertambah' : 'PO ditandai terkirim', 'ok'); return x; } catch (e) { toast(e.message, 'bad'); } };
+      if ($('#po-wa', m)) $('#po-wa', m).addEventListener('click', () => { if (p.status === 'draft') setTimeout(() => act('sent'), 300); });
+      if ($('#po-copy', m)) $('#po-copy', m).onclick = () => navigator.clipboard?.writeText(p.wa_text).then(() => toast('Teks PO disalin', 'ok'));
+      if ($('#po-x', m)) $('#po-x', m).onclick = () => act('cancel');
+      if ($('#po-rcv', m)) $('#po-rcv', m).onclick = () => act('receive', { items: p.items.map((x, i) => ({ ingredient_id: x.ingredient_id, unit_cost: x.unit_cost, qty: +($(`[data-q="${i}"]`, m)?.value || x.qty) })) });
+    },
+  });
+  $('#sp-add').onclick = () => editSup(null);
+  $('#po-add').onclick = () => newPO();
+  if ($('#po-auto')) $('#po-auto').onclick = () => newPO(sug);
+  $$('[data-sp]').forEach((b) => (b.onclick = () => editSup(sups.find((x) => x.id === +b.dataset.sp))));
+  $$('[data-po]').forEach((b) => (b.onclick = () => openPO(pos.find((x) => x.id === +b.dataset.po))));
 }
