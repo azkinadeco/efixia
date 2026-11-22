@@ -3,29 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Effixia POS — butuh server</title>
+  <title>Effixia POS — sambungkan server</title>
   <style>
     body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; background: #f6f7f9; color: #0f172a; display: flex; min-height: 100vh; align-items: center; justify-content: center; padding: 20px; box-sizing: border-box; }
-    .c { max-width: 560px; background: #fff; border: 1px solid #e6e8ee; border-radius: 22px; padding: 28px; line-height: 1.6; }
+    .c { max-width: 600px; background: #fff; border: 1px solid #e6e8ee; border-radius: 22px; padding: 28px; line-height: 1.6; }
     h1 { font-size: 22px; margin: 6px 0 10px; } p { color: #475569; }
-    ol { padding-left: 20px; color: #334155; } li { margin: 6px 0; }
-    code { background: #f2f4f7; padding: 2px 6px; border-radius: 6px; font-size: 13px; }
-    a.b { display: inline-block; margin-top: 10px; background: #5b4cf0; color: #fff; text-decoration: none; padding: 12px 18px; border-radius: 12px; font-weight: 600; }
+    ol { padding-left: 20px; color: #334155; } li { margin: 8px 0; }
+    code { background: #f2f4f7; padding: 2px 6px; border-radius: 6px; font-size: 13px; word-break: break-all; }
+    .ok { background: #e3f7ee; color: #0e7a4f; border-radius: 12px; padding: 10px 14px; font-size: 14px; }
   </style>
 </head>
 <body>
   <div class="c">
-    <div style="font-size:40px">🛠️</div>
-    <h1>Effixia POS tidak bisa berjalan di Vercel</h1>
-    <p>Vercel adalah platform <b>serverless</b>: kode hanya hidup sebentar per permintaan dan disknya tidak permanen. Effixia butuh <b>server yang terus menyala</b> (notifikasi realtime kasir–dapur–antrian) dan <b>disk permanen</b> untuk database.</p>
-    <p><b>Deploy ke salah satu ini (konfigurasi sudah ada di repo):</b></p>
+    <div style="font-size:40px">🔌</div>
+    <h1>Domain Vercel ini belum disambungkan ke server Effixia</h1>
+    <p>Vercel dipakai sebagai <b>pintu depan</b> (domain & tampilan). Database dan notifikasi realtime berjalan di <b>server Railway</b> karena Vercel tidak bisa menyimpan data permanen.</p>
     <ol>
-      <li><b>Railway</b> — New Project › Deploy from GitHub repo › tambahkan <i>Volume</i> di <code>/data</code> › Generate Domain.</li>
-      <li><b>Render</b> — New › Blueprint › pilih repo (memakai <code>render.yaml</code>).</li>
-      <li><b>Fly.io</b> — <code>fly launch</code> › <code>fly volumes create effixia_data</code> › <code>fly deploy</code>.</li>
-      <li><b>VPS</b> — <code>docker compose up -d</code> (HTTPS otomatis via Caddy).</li>
+      <li>Buat server di <b>Railway</b>: New Project › Deploy from GitHub repo › pilih repo ini › <b>Settings › Volumes › Add Volume</b> di <code>/data</code> › <b>Networking › Generate Domain</b>.</li>
+      <li>Di Railway › <b>Variables</b>, tambahkan <code>PUBLIC_URL</code> = alamat Vercel ini (mis. <code>https://nama-kamu.vercel.app</code>).</li>
+      <li>Di komputer: <code>npm run vercel:link -- https://alamat-railway-kamu.up.railway.app</code> lalu <code>git push</code>.</li>
+      <li>Vercel deploy ulang otomatis. Buka lagi domain ini, isi setup toko dengan <b>KODE SETUP</b> dari Railway › Logs.</li>
     </ol>
-    <p>Panduan lengkap: file <code>DEPLOY.md</code> di repo.</p>
+    <div class="ok">💡 Atau kirim alamat Railway-mu ke Claude — langkah 3 dikerjakan untukmu.</div>
   </div>
 </body>
 </html>

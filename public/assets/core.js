@@ -44,6 +44,7 @@ async function api(method, url, body) {
     throw e;
   }
   if (res.status === 401 && Auth.token && !url.includes('/auth/login')) { Auth.token = null; window.dispatchEvent(new Event('effixia:logout')); }
+  if (res.status === 413 && !data.error) data.error = 'Data terlalu besar untuk diteruskan lewat Vercel. Untuk upload file besar (mis. backup), buka Back Office lewat alamat server Railway langsung.';
   if (!res.ok) { const e = new Error(data.error || `Error ${res.status}`); e.status = res.status; e.code = data.code; throw e; }
   return data;
 }

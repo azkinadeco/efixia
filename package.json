@@ -6,7 +6,9 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning server.js",
     "dev": "node --watch --disable-warning=ExperimentalWarning server.js",
-    "cert": "node scripts/make-cert.js"
+    "cert": "node scripts/make-cert.js",
+    "vercel:link": "node scripts/vercel-link.js",
+    "vercel:unlink": "node scripts/vercel-link.js --unlink"
   },
   "license": "ISC",
   "dependencies": {

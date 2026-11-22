@@ -204,6 +204,8 @@ function publicSettings() {
 function baseUrl(req) {
   const s = S();
   if (s.public_url) return s.public_url.replace(/\/+$/, '');
+  // PUBLIC_URL: alamat yang dibuka pelanggan (mis. domain Vercel yang meneruskan ke Railway)
+  if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/+$/, '');
   const host = (BEHIND_PROXY && String(req.headers['x-forwarded-host'] || '').split(',')[0].trim()) || req.headers.host || `localhost:${PORT}`;
   if (!BEHIND_PROXY && /^(localhost|127\.)/.test(host)) { const ip = lanIPs()[0]; if (ip) return `http://${ip}:${PORT}`; }
   return `${reqProto(req)}://${host}`;

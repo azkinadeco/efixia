@@ -8,6 +8,22 @@ Effixia adalah **server Node.js yang terus menyala** dengan **database SQLite di
 
 > ❌ **Vercel, Netlify, Cloudflare Pages, GitHub Pages tidak bisa dipakai.** Platform itu serverless/statis: server dimatikan setelah tiap request dan disk dihapus, jadi data transaksi akan hilang dan halaman berhenti di "loading". Repo ini berisi `vercel.json` yang menampilkan halaman panduan bila terlanjur di-deploy ke Vercel.
 
+## ⭐ Pakai domain Vercel + server Railway
+
+Vercel dipakai sebagai **pintu depan** (domain & tampilan cepat), server + database berjalan di Railway.
+
+1. Siapkan server Railway (langkah "Pilihan 1" di bawah) sampai dapat alamat `https://xxxx.up.railway.app`.
+2. Railway › **Variables** › tambah `PUBLIC_URL` = alamat Vercel-mu (mis. `https://tokoku.vercel.app`) → QR meja & link memakai domain Vercel.
+3. Di komputer:
+   ```bash
+   npm run vercel:link -- https://xxxx.up.railway.app
+   git add vercel.json && git commit -m "Sambungkan Vercel ke server" && git push
+   ```
+4. Vercel deploy ulang otomatis. Buka domain Vercel → setup toko dengan **KODE SETUP** dari Railway › Logs.
+
+Catatan: Vercel membatasi upload maks 4,5 MB — untuk **Upload backup** besar, buka Back Office lewat alamat Railway langsung. Koneksi realtime diputus Vercel berkala; aplikasi otomatis menyambung ulang (dan polling cadangan), jadi tetap jalan.
+Untuk memutus sambungan: `npm run vercel:unlink`.
+
 ## Pilihan 1 — Railway (paling mudah)
 
 1. Buka [railway.com](https://railway.com) › **New Project** › **Deploy from GitHub repo** › pilih repo ini. Railway membaca `railway.json` dan membangun `Dockerfile` otomatis.
