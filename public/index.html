@@ -15,28 +15,36 @@
   <link rel="stylesheet" href="/assets/core.css">
   <style>
     body { background: radial-gradient(1000px 500px at 0% -10%, var(--brand-100), transparent), radial-gradient(800px 500px at 110% 0%, #ffe6d5, transparent), var(--bg); min-height: 100vh; }
-    .wrap { max-width: 1040px; margin: 0 auto; padding: 40px 20px 60px; }
-    .top { display: flex; align-items: center; gap: 14px; margin-bottom: 34px; }
-    .top .lg { width: 52px; height: 52px; border-radius: 15px; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 28px; box-shadow: 0 10px 30px color-mix(in srgb, var(--brand) 40%, transparent); }
-    .top h1 { font-size: 26px; font-weight: 800; }
-    .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
-    .app { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 22px; color: var(--ink); transition: .2s; display: flex; flex-direction: column; gap: 8px; }
-    .app:hover { transform: translateY(-3px); box-shadow: var(--shadow); border-color: var(--brand-100); }
-    .app .ic { width: 52px; height: 52px; border-radius: 15px; display: flex; align-items: center; justify-content: center; font-size: 28px; background: var(--brand-50); margin-bottom: 6px; }
-    .app h3 { font-size: 17px; }
-    .app p { margin: 0; color: var(--ink-3); font-size: 13px; }
-    .net { margin-top: 26px; padding: 16px 18px; }
-    .setup { max-width: 620px; margin: 0 auto; }
-    .qrs { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 12px; }
+    .wrap { max-width: 960px; margin: 0 auto; padding: calc(32px + env(safe-area-inset-top)) 20px 60px; }
+    .top { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; flex-wrap: wrap; }
+    .top .lg { width: 52px; height: 52px; border-radius: 15px; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 28px; box-shadow: 0 10px 30px color-mix(in srgb, var(--brand) 40%, transparent); flex: none; }
+    .top h1 { font-size: 24px; font-weight: 800; }
+    .sec-lbl { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin: 24px 0 10px; }
+    .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+    .app { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; color: var(--ink); transition: .15s; display: flex; flex-direction: column; gap: 6px; }
+    .app:hover { transform: translateY(-2px); box-shadow: var(--shadow); border-color: var(--brand-100); }
+    .app.hero-app { border-color: var(--brand-100); background: linear-gradient(160deg, var(--card), var(--brand-50)); }
+    .app .ic { width: 46px; height: 46px; border-radius: 13px; display: flex; align-items: center; justify-content: center; font-size: 24px; background: var(--brand-50); margin-bottom: 4px; }
+    .app.hero-app .ic { background: var(--brand); color: #fff; }
+    .app h3 { font-size: 16px; }
+    .app p { margin: 0; color: var(--ink-3); font-size: 13px; line-height: 1.4; }
+    .apps.compact { grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; }
+    .apps.compact .app { padding: 14px; border-radius: 14px; }
+    .apps.compact .app .ic { width: 38px; height: 38px; font-size: 20px; border-radius: 10px; }
+    .net { margin-top: 16px; padding: 16px 18px; }
+    .setup { max-width: 580px; margin: 0 auto; }
+    .qrs { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 12px; margin-top: 12px; }
     .qr { text-align: center; font-size: 13px; }
-    .qr img { width: 100%; max-width: 130px; margin: 0 auto 6px; background: #fff; padding: 6px; border-radius: 12px; border: 1px solid var(--line); }
-    .wrap { padding-top: calc(40px + env(safe-area-inset-top)); }
+    .qr img { width: 100%; max-width: 120px; margin: 0 auto 6px; background: #fff; padding: 6px; border-radius: 12px; border: 1px solid var(--line); }
     .types { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .type { border: 2px solid var(--line); border-radius: 14px; padding: 14px; cursor: pointer; background: var(--card); text-align: left; }
     .type.on { border-color: var(--brand); background: var(--brand-50); }
-    .type .e { font-size: 28px; }
+    .type .e { font-size: 26px; }
     .type b { display: block; margin-top: 4px; }
     .type span { font-size: 12px; color: var(--ink-3); }
+    details.net summary { cursor: pointer; font-weight: 700; list-style: none; display: flex; align-items: center; justify-content: space-between; }
+    details.net summary::-webkit-details-marker { display: none; }
+    @media (max-width: 600px) { .types { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -50,28 +58,39 @@
     if (!status.setup_done) return setup(status);
     const [s, info] = await Promise.all([api.get('/api/settings/public'), api.get('/api/info')]);
     applyTheme(s.theme_color);
-    const apps = [
-      ['/pos/', '🧾', 'Kasir (POS)', 'Transaksi cepat, split bill, diskon, open bill, shift & struk.'],
-      ['/kitchen/', '👨‍🍳', 'Layar Dapur (KDS)', 'Pesanan masuk realtime, timer, status masak per station.'],
-      ['/queue/', '📺', 'Layar Antrian', 'Tampilkan di TV — panggil nomor dengan suara otomatis.'],
-      ['/order/', '📱', 'Menu Online', 'Pelanggan scan QR, pesan & pantau status dari HP.'],
-      ['/admin/', '📊', 'Back Office', 'Dashboard, produk, meja & QR, staf, laporan, pengaturan.'],
-      ['/waiter/', '🙋', 'Aplikasi Pelayan', 'HP pelayan: input pesanan di meja, notifikasi siap antar & panggilan.'],
-      ['/owner/', '📈', 'Aplikasi Owner', 'Pantau omzet live, pesanan & stok dari HP di mana saja.'],
-      ['/display/', '🖥', 'Layar Pelanggan', 'Monitor kedua menghadap pelanggan: keranjang live, total, QRIS, promo.'],
-      ['/antre/', '🧍', 'Antre Meja & Reservasi', 'Tamu ambil nomor waiting list atau booking meja dari HP.'],
+    const coreApps = [
+      ['/pos/', '🧾', 'Kasir (POS)', 'Catat pesanan, terima bayar, cetak struk & tutup shift.', true],
+      ['/kitchen/', '👨‍🍳', 'Layar Dapur', 'Tiket pesanan masuk realtime & status masak.', false],
+      ['/admin/', '📊', 'Back Office', 'Kelola menu, meja, staf, laporan & pengaturan.', false],
+      ['/order/', '📱', 'Menu Online', 'Pratinjau menu QR yang dilihat pelanggan.', false],
+    ];
+    const wlOn = s.waitlist_enabled !== '0' || s.reservation_enabled !== '0';
+    const extraApps = [
+      ['/waiter/', '🙋', 'App Pelayan', 'Input pesanan meja & panggilan tamu di HP.'],
+      ['/owner/', '📈', 'App Owner', 'Pantau omzet live & stok cepat dari HP.'],
+      ['/queue/', '📺', 'Layar Antrian', 'Tampilan TV dengan panggilan suara otomatis.'],
+      ['/display/', '🖥', 'Layar Pelanggan', 'Monitor kedua: keranjang live, total & QRIS.'],
+      ...(wlOn ? [['/antre/', '🧍', 'Antre & Reservasi', 'Halaman tamu ambil nomor antrean meja.']] : []),
     ];
     const base = (info.https[0] || info.lan[0] || location.origin);
-    const mob = [['/antre/', '🧍', 'Antre meja'], ['/waiter/', '🙋', 'Pelayan'], ['/owner/', '📈', 'Owner'], ['/pos/', '🧾', 'Kasir'], ['/order/', '🍽️', 'Menu pelanggan'], ['/kitchen/', '👨‍🍳', 'Dapur']];
-    $('#root').innerHTML = `<div class="top"><div class="lg">${esc(s.logo_emoji)}</div><div><h1>${esc(s.store_name)}</h1><div class="muted">Effixia POS · semua aplikasi dalam satu sistem</div></div></div>
-      <div class="apps">${apps.map(([h, i, t, d]) => `<a class="app" href="${h}"><div class="ic">${i}</div><h3>${t}</h3><p>${d}</p></a>`).join('')}</div>
-      <div class="card net"><b>📡 Akses dari perangkat lain (tablet kasir, HP pelanggan, TV antrian)</b>
-        <div class="muted" style="margin-top:4px">Sambungkan ke WiFi yang sama lalu buka: ${info.lan.map((u) => `<b style="font-family:monospace;color:var(--ink)">${esc(u)}</b>`).join(' atau ') || '<i>tidak ada jaringan terdeteksi</i>'}</div></div>
-      <div class="card net"><b>📲 Install aplikasi di HP</b>
-        <div class="muted small" style="margin:4px 0 12px">Scan QR dengan kamera HP → buka di Safari/Chrome → Share → <b>Add to Home Screen</b>.
-        ${info.https.length ? '🔒 HTTPS aktif — notifikasi & mode offline tersedia.' : '💡 Jalankan <code>npm run cert</code> untuk HTTPS (wajib untuk notifikasi & offline di iPhone).'}
-        ${info.https.length ? ` Belum percaya sertifikat? Buka <a href="${esc(info.lan[0] || '')}/ca.crt">/ca.crt</a> di iPhone dulu.` : ''}</div>
-        <div class="qrs">${mob.map(([p, i, t]) => `<div class="qr"><img src="/api/qr?text=${encodeURIComponent(base + p)}" alt=""><b>${i} ${t}</b></div>`).join('')}</div></div>`;
+    const mob = [['/pos/', '🧾', 'Kasir'], ['/waiter/', '🙋', 'Pelayan'], ['/owner/', '📈', 'Owner'], ['/kitchen/', '👨‍🍳', 'Dapur'], ['/order/', '🍽️', 'Menu QR'], ...(wlOn ? [['/antre/', '🧍', 'Antre meja']] : [])];
+    $('#root').innerHTML = `<div class="top">
+        <div class="lg">${esc(s.logo_emoji)}</div>
+        <div class="grow"><h1>${esc(s.store_name)}</h1><div class="muted">Effixia POS · pilih aplikasi sesuai peran Anda</div></div>
+        <a class="btn btn-primary btn-lg" href="/pos/">🧾 Buka Kasir</a>
+      </div>
+      <div class="sec-lbl" style="margin-top:0">Aplikasi Utama</div>
+      <div class="apps">${coreApps.map(([h, i, t, d, hero]) => `<a class="app ${hero ? 'hero-app' : ''}" href="${h}"><div class="ic">${i}</div><h3>${t}</h3><p>${d}</p></a>`).join('')}</div>
+      <div class="sec-lbl">Perangkat Tambahan &amp; Layar</div>
+      <div class="apps compact">${extraApps.map(([h, i, t, d]) => `<a class="app" href="${h}"><div class="ic">${i}</div><h3>${t}</h3><p>${d}</p></a>`).join('')}</div>
+      <details class="card net">
+        <summary><span>📡 Hubungkan HP / Tablet / TV &amp; Install Aplikasi</span><span class="muted small">Lihat alamat &amp; QR ▾</span></summary>
+        <div class="muted" style="margin-top:12px">Sambungkan perangkat ke WiFi yang sama lalu buka: ${info.lan.map((u) => `<b style="font-family:monospace;color:var(--ink)">${esc(u)}</b>`).join(' atau ') || '<i>tidak ada jaringan terdeteksi</i>'}</div>
+        <div class="muted small" style="margin-top:8px">Scan QR di bawah dari HP → Share → <b>Add to Home Screen</b>.
+          ${info.https.length ? '🔒 HTTPS aktif — notifikasi &amp; mode offline tersedia.' : '💡 Jalankan <code>npm run cert</code> untuk HTTPS (wajib untuk notifikasi &amp; offline di iPhone).'}
+          ${info.https.length ? ` Belum percaya sertifikat? Buka <a href="${esc(info.lan[0] || '')}/ca.crt">/ca.crt</a> di iPhone dulu.` : ''}</div>
+        <div class="qrs">${mob.map(([p, i, t]) => `<div class="qr"><img src="/api/qr?text=${encodeURIComponent(base + p)}" alt="QR ${t}" loading="lazy"><b>${i} ${t}</b></div>`).join('')}</div>
+      </details>`;
   })();
 
   function setup(status = {}) {
@@ -82,10 +101,10 @@
       <div class="card card-pad col" style="gap:16px;padding:24px">
         ${status.setup_code_required ? '<div class="field"><label>🔑 Kode setup <span class="muted">(lihat log server: Railway/Render › Logs › “KODE SETUP”)</span></label><input class="input" id="s-code" inputmode="numeric" placeholder="6 digit" autocomplete="one-time-code"></div>' : ''}
         <div class="field"><label>Nama usaha</label><input class="input" id="s-name" placeholder="mis. Kopi Senja" autofocus></div>
-        <div class="field"><label>Jenis usaha</label><div class="types">${types.map(([k, e, n, d]) => `<button class="type ${k === type ? 'on' : ''}" data-t="${k}"><span class="e">${e}</span><b>${n}</b><span>${d}</span></button>`).join('')}</div></div>
+        <div class="field"><label>Jenis usaha</label><div class="types">${types.map(([k, e, n, d]) => `<button type="button" class="type ${k === type ? 'on' : ''}" data-t="${k}"><span class="e">${e}</span><b>${n}</b><span>${d}</span></button>`).join('')}</div></div>
         <div class="grid-2"><div class="field"><label>Nama pemilik</label><input class="input" id="s-owner" placeholder="Nama Anda"></div>
           <div class="field"><label>PIN pemilik (4–6 digit)</label><input class="input" id="s-pin" inputmode="numeric" maxlength="6" type="password" placeholder="••••"></div></div>
-        <label class="row" style="gap:10px"><input type="checkbox" id="s-demo" checked style="width:18px;height:18px"> <span><b>Isi dengan menu contoh</b> <span class="muted">— produk, varian, 10 meja, voucher & akun demo (Kasir PIN 1111, Dapur PIN 2222)</span></span></label>
+        <label class="row" style="gap:10px"><input type="checkbox" id="s-demo" checked style="width:18px;height:18px"> <span><b>Isi dengan menu contoh</b> <span class="muted">— produk, varian, 10 meja, voucher &amp; akun demo (Kasir PIN 1111, Dapur PIN 2222)</span></span></label>
         <button class="btn btn-primary btn-lg btn-block" id="s-go">Mulai Sekarang →</button>
       </div></div>`;
     $$('.type').forEach((b) => (b.onclick = () => { type = b.dataset.t; $$('.type').forEach((x) => x.classList.toggle('on', x === b)); }));

@@ -76,7 +76,7 @@ function renderMenu(keepScroll) {
         ${!KIOSK ? '<button class="hero-btn" id="theme" aria-label="Tema">🌓</button>' : ''}
         ${navigator.share && !KIOSK ? '<button class="hero-btn" id="share" aria-label="Bagikan">⬆︎</button>' : ''}</div>
       ${s.wifi_name && S.table ? `<div class="promo-pill">📶 WiFi <b>${esc(s.wifi_name)}</b>${s.wifi_pass ? ` · sandi <b data-noi18n>${esc(s.wifi_pass)}</b>` : ''}</div>` : ''}
-      ${(S.promos || []).filter((p) => Pricing.isActive(p)).slice(0, 3).map((p) => `<div class="promo-pill">🎁 <b>${esc(pn(p))}</b> · ${esc(Pricing.describe(p))}</div>`).join('')}
+      ${(S.promos || []).filter((p) => Pricing.isActive(p)).slice(0, 1).map((p) => `<div class="promo-pill">🎁 <b>${esc(pn(p))}</b> · ${esc(Pricing.describe(p))}</div>`).join('')}
       <div class="table-chip">${S.table ? `🪑 ${esc(S.table.name)} · Makan di tempat` : KIOSK ? (S.kioskType === 'dine_in' ? '🍽 Makan di sini' : '🛍 Bawa pulang') : '🛍 Bawa pulang / ambil di kasir'}</div>
       ${active && !KIOSK ? `<div class="myorders" id="myorders">🧾 <span class="grow">Lihat status pesanan saya (${active})</span> →</div>` : ''}
     </div>
@@ -198,6 +198,10 @@ function openItem(p, line) {
           if (g.multi) s.has(c) ? s.delete(c) : s.add(c);
           else if (s.has(c) && !g.required) s.clear(); else { s.clear(); s.add(c); }
           draw();
+      $('#c-clear', el).onclick = async () => {
+        if (!(await confirmDialog('Kosongkan keranjang?', { ok: 'Kosongkan', danger: true }))) return;
+        S.cart = []; saveCart(); m.close(); renderMenu(true);
+      };
         }));
       });
       $('#it-fav', el).onclick = () => { toggleFav(p.id); $('#it-fav', el).textContent = S.favs.has(p.id) ? '❤️' : '🤍'; };
@@ -220,6 +224,10 @@ function openItem(p, line) {
         if (line) { $$('.modal-backdrop').forEach((x) => x.remove()); openCart(); } else renderMenu(true);
       };
       draw();
+      $('#c-clear', el).onclick = async () => {
+        if (!(await confirmDialog('Kosongkan keranjang?', { ok: 'Kosongkan', danger: true }))) return;
+        S.cart = []; saveCart(); m.close(); renderMenu(true);
+      };
     },
   });
 }
@@ -234,7 +242,7 @@ function openCart() {
   const s = S.settings;
   const m = openModal({
     title: 'Keranjang Saya', size: 'wide',
-    body: `<div id="c-items"></div>
+    body: `<div class="row between" style="margin-bottom:8px"><span class="muted small">${S.cart.reduce((a, l) => a + l.qty, 0)} item</span><button class="btn btn-ghost btn-sm" id="c-clear" style="color:var(--bad)">Kosongkan</button></div><div id="c-items"></div>
       <div class="col" style="gap:12px;margin-top:16px">
         <div class="field"><label>Nama pemesan *</label><input class="input" id="c-name" placeholder="Nama kamu (dipanggil saat pesanan siap)" value="${esc(S.me.name)}"></div>
         <div class="field"><label>No. WhatsApp <span class="muted">(opsional — kumpulkan poin)</span></label><input class="input" id="c-phone" inputmode="tel" placeholder="08xxxxxxxxxx" value="${esc(S.me.phone)}"></div>
@@ -271,7 +279,7 @@ function openCart() {
           return `<div class="ci" data-k="${l.key}">${thumb(p, 56)}<div class="grow"><b>${esc(pn(p))}</b>
             ${l.options.length ? `<div class="muted small">${esc(optText(l.options))}</div>` : ''}${l.note ? `<div class="small" style="color:var(--warn)">“${esc(l.note)}”</div>` : ''}
             ${p.options.length ? '<a class="small" href="#" data-edit>Ubah</a>' : ''}</div>
-            <div class="col" style="align-items:flex-end;gap:6px"><b class="tnum">${rp(lineUnit(l) * l.qty)}</b><div class="mini-step"><button data-d="-1">−</button><span>${l.qty}</span><button data-d="1">+</button></div></div></div>`;
+            <div class="col" style="align-items:flex-end;gap:6px"><b class="tnum">${rp(lineUnit(l) * l.qty)}</b><div class="mini-step"><button data-d="-1" aria-label="Kurangi jumlah">−</button><span>${l.qty}</span><button data-d="1" aria-label="Tambah jumlah">+</button></div></div></div>`;
         }).join('');
         const t = totals();
         $('#c-sum', el).innerHTML = `<div class="row between muted"><span>Subtotal</span><span>${rp(t.sub)}</span></div>
@@ -288,6 +296,10 @@ function openCart() {
         });
       };
       draw();
+      $('#c-clear', el).onclick = async () => {
+        if (!(await confirmDialog('Kosongkan keranjang?', { ok: 'Kosongkan', danger: true }))) return;
+        S.cart = []; saveCart(); m.close(); renderMenu(true);
+      };
       $('#c-go', el).onclick = async () => {
         const name = $('#c-name', el).value.trim();
         if (!name) { $('#c-name', el).focus(); return toast('Isi nama kamu dulu ya', 'warn'); }
@@ -441,7 +453,7 @@ const DAYS_ID = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab']; const DAYS_EN
 const scheduleText = (c) => [c.days?.length && c.days.length < 7 ? c.days.map((d) => (LANG === 'en' ? DAYS_EN : DAYS_ID)[d]).join(', ') : '', c.start_time && c.end_time ? c.start_time + '–' + c.end_time : ''].filter(Boolean).join(' · ');
 // kamus teks antarmuka (dicocokkan per node teks utuh / pola)
 const EN = {
-  'Tambah': 'Add', 'Lihat keranjang': 'View cart', 'Keranjang Saya': 'My Cart', 'Nama pemesan *': 'Your name *', 'Catatan pesanan': 'Order note', 'Opsional': 'Optional',
+  'Tambah': 'Add', 'Lihat keranjang': 'View cart', 'Keranjang Saya': 'My Cart', 'Kosongkan': 'Clear', 'Kosongkan keranjang?': 'Clear cart?', 'Nama pemesan *': 'Your name *', 'Catatan pesanan': 'Order note', 'Opsional': 'Optional',
   'Subtotal': 'Subtotal', 'Total': 'Total', '⭐ Rekomendasi': '⭐ Recommended', '❤️ Favoritku': '❤️ My favorites', 'Hasil pencarian': 'Search results', 'Lainnya': 'Others',
   'Habis': 'Sold out', 'Belum tersedia jam ini': 'Not available now', 'Wajib · pilih 1': 'Required · pick 1', 'Opsional · boleh lebih dari 1': 'Optional · pick any', 'Gratis': 'Free',
   'Ubah': 'Edit', 'Menunggu konfirmasi kasir': 'Waiting for cashier confirmation', 'Sebentar ya, pesananmu sedang dicek': 'Hang on, we are checking your order',

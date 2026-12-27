@@ -794,6 +794,14 @@ route('GET', '/api/vouchers/:code', STAFF, ({ params }) => {
   return v;
 });
 route('GET', '/api/customers/lookup', STAFF, ({ query }) => {
+  if (query.q) {
+    const q = str(query.q, 60).trim();
+    if (q.length < 2) return [];
+    const digits = q.replace(/\D/g, '');
+    return digits.length >= 4
+      ? all('SELECT * FROM customers WHERE name LIKE ? OR phone LIKE ? ORDER BY visits DESC LIMIT 6', `%${q}%`, `%${digits}%`)
+      : all('SELECT * FROM customers WHERE name LIKE ? ORDER BY visits DESC LIMIT 6', `%${q}%`);
+  }
   const phone = str(query.phone, 20).replace(/\D/g, '');
   return phone.length >= 4 ? all('SELECT * FROM customers WHERE phone LIKE ? ORDER BY visits DESC LIMIT 5', `%${phone}%`) : [];
 });

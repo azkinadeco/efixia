@@ -50,7 +50,7 @@
     .onote { margin: 0 14px 8px; padding: 8px 10px; border-radius: 8px; background: var(--warn-50); color: #ffb648; font-weight: 700; font-size: 13px; }
     .tactions { padding: 10px; border-top: 1px solid var(--line); display: flex; gap: 8px; }
     .tactions .btn { height: 50px; font-size: 15px; }
-    .sound-off { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: flex; align-items: center; justify-content: center; z-index: 900; }
+    .sound-off { position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 900; box-shadow: var(--shadow-lg); border-radius: 14px; }
   </style>
 </head>
 <body>
@@ -81,8 +81,10 @@
       </header>
       <div class="kbody"><div class="kgrid" id="grid"></div></div>
     </div>
-    <div class="sound-off" id="unlock"><button class="btn btn-primary btn-lg">🔊 Mulai — aktifkan suara notifikasi</button></div>`;
-    $('#unlock').onclick = () => { chime('new'); $('#unlock').remove(); };
+    <div class="sound-off" id="unlock"><button class="btn btn-primary">🔊 Ketuk untuk aktifkan suara</button></div>`;
+    const unlockSound = () => { const u = $('#unlock'); if (!u) return; chime('new'); u.remove(); };
+    $('#unlock').onclick = unlockSound;
+    document.addEventListener('pointerdown', unlockSound, { once: true });
     $$('#st button').forEach((b) => (b.onclick = () => { K.station = b.dataset.s; localStorage.setItem('kds_station', K.station); render(); }));
     $('#recent').onclick = openRecent;
     $('#kpush').onclick = staffPushFlow;

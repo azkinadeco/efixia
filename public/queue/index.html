@@ -42,7 +42,7 @@
     .callout .l2 { font-size: 28vh; font-weight: 800; line-height: 1; letter-spacing: -.02em; animation: pulse 1s ease infinite; }
     .callout .l3 { font-size: 5vh; font-weight: 700; }
     @keyframes pulse { 50% { transform: scale(1.05); } }
-    .unlock { position: fixed; inset: 0; z-index: 200; background: rgba(0,0,0,.8); display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; cursor: pointer; }
+    .unlock { position: fixed; right: 20px; bottom: 20px; z-index: 200; cursor: pointer; box-shadow: var(--shadow-lg); border-radius: 14px; }
     .empty-q { color: rgba(255,255,255,.5); font-size: 2.6vh; text-align: center; padding: 6vh 0; }
     @media (orientation: portrait) { .qmain { grid-template-columns: 1fr; grid-template-rows: 1.3fr 1fr; } }
   </style>
@@ -57,12 +57,14 @@
     <footer class="qf"><img id="qr" alt=""><div class="grow"><div class="t1">Pesan tanpa antre — scan QR ini 📱</div><div class="t2">Lihat menu, pesan &amp; pantau status pesanan langsung dari HP Anda</div></div>
       <img id="qr2" alt="" class="hidden"><div id="qr2t" class="hidden"><div class="t1">Antre meja 🧍</div><div class="t2">Ambil nomor, kami panggil saat meja siap</div></div></footer>
   </div>
-  <div class="unlock" id="unlock"><div style="font-size:60px">🔊</div><button class="btn btn-primary btn-lg">Ketuk untuk mulai (aktifkan suara panggilan)</button></div>
+  <div class="unlock" id="unlock"><button class="btn btn-primary btn-lg">🔊 Aktifkan suara panggilan</button></div>
   <script src="/assets/core.js"></script>
   <script src="/assets/icons.js"></script>
   <script>
     const callQueue = []; let calling = false;
-    $('#unlock').onclick = () => { chime('new'); speak(' '); $('#unlock').remove(); };
+    const unlockSound = () => { const u = $('#unlock'); if (!u) return; chime('new'); speak(' '); u.remove(); };
+    $('#unlock').onclick = unlockSound;
+    document.addEventListener('pointerdown', unlockSound, { once: true });
     setInterval(() => { $('#clock').textContent = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }); }, 1000);
     api.get('/api/info').then((i) => {
       $('#qr').src = '/api/qr?text=' + encodeURIComponent(i.base + '/order/');

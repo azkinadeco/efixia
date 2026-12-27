@@ -41,6 +41,8 @@ body {
   font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
 }
 button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2.5px solid var(--brand); outline-offset: 2px; }
+.input:focus-visible { outline: none; }
 a { color: var(--brand); text-decoration: none; }
 img { display: block; max-width: 100%; }
 h1, h2, h3, h4 { margin: 0; line-height: 1.2; letter-spacing: -.01em; }

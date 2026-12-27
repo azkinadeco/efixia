@@ -62,6 +62,7 @@ setInterval(() => { if (st.cart?.items.length) renderCart(); }, 60000);
 // ================================================================ SHELL
 function renderShell() {
   const s = st.settings;
+  const wlOn = s.waitlist_enabled !== '0' || s.reservation_enabled !== '0';
   const initials = st.staff.name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   root.innerHTML = `<div class="app">
     <header class="topbar">
@@ -70,7 +71,7 @@ function renderShell() {
         <button data-view="sell">🧾 Kasir</button>
         <button data-view="orders">📋 Pesanan <span class="count hidden" id="cnt-orders"></span></button>
         ${s.tables_enabled === '1' ? '<button data-view="tables">🪑 Meja</button>' : ''}
-        <button data-view="waitlist">🧍 Antre & Reservasi <span class="count hidden" id="cnt-wl"></span></button>
+        ${wlOn ? '<button data-view="waitlist">🧍 Antre & Reservasi <span class="count hidden" id="cnt-wl"></span></button>' : ''}
         <button data-view="history">🕘 Riwayat</button>
       </nav>
       <div class="top-right">
@@ -102,7 +103,7 @@ function renderShell() {
       <button data-view="sell"><span class="ti">🧾</span>Kasir</button>
       <button data-view="orders"><span class="ti">📋</span>Pesanan<span class="count hidden" id="tcnt-orders"></span></button>
       ${s.tables_enabled === '1' ? '<button data-view="tables"><span class="ti">🪑</span>Meja</button>' : ''}
-      <button data-view="waitlist"><span class="ti">🧍</span>Antre<span class="count hidden" id="tcnt-wl"></span></button>
+      ${wlOn ? '<button data-view="waitlist"><span class="ti">🧍</span>Antre<span class="count hidden" id="tcnt-wl"></span></button>' : ''}
       <button data-view="history"><span class="ti">🕘</span>Riwayat</button>
       <button data-menu><span class="ti">☰</span>Menu</button>
     </nav>
@@ -278,7 +279,7 @@ function renderCart() {
   $('#cart').innerHTML = `
     <div class="cart-head">
       <div class="cart-title">
-        <button class="btn btn-ghost btn-icon btn-sm cart-close" id="cart-close">←</button>
+        <button class="btn btn-ghost btn-icon btn-sm cart-close" id="cart-close" aria-label="Tutup keranjang">←</button>
         <h3>${c.id ? `Pesanan ${c.queue_label ? esc(c.queue_label) : '#' + esc(c.code)}` : 'Pesanan Baru'}</h3>
         ${c.id ? '<span class="badge badge-brand">Mode edit</span>' : ''}
         <button class="btn btn-ghost btn-sm" id="cart-clear" ${!c.items.length && !c.id ? 'disabled' : ''}>${c.id ? 'Tutup' : 'Kosongkan'}</button>
@@ -301,7 +302,7 @@ function renderCart() {
         </div>
         <div class="col" style="align-items:flex-end;gap:6px">
           <div class="price">${rp(unitOf(i) * i.qty)}</div>
-          <div class="qty"><button data-d="-1" ${i.sent ? 'disabled' : ''}>−</button><span>${i.qty}</span><button data-d="1" ${i.sent ? 'disabled' : ''}>+</button></div>
+          <div class="qty"><button data-d="-1" aria-label="Kurangi jumlah" ${i.sent ? 'disabled' : ''}>−</button><span>${i.qty}</span><button data-d="1" aria-label="Tambah jumlah" ${i.sent ? 'disabled' : ''}>+</button></div>
         </div>
       </div>`).join('') : `<div class="cart-empty"><div class="ico">🛒</div><div style="font-weight:700;color:var(--ink-2)">Keranjang kosong</div><div class="small">Ketuk menu di kiri untuk menambahkan</div></div>`}
     </div>
@@ -321,8 +322,8 @@ function renderCart() {
         <div class="r total"><span>Total</span><span>${rp(t.total)}</span></div>
       </div>
       <div class="actions">
-        <button class="btn" id="save-btn" ${!c.items.length ? 'disabled' : ''}>💾 Simpan Bill</button>
-        <button class="btn" id="send-btn" ${!c.items.some((i) => !i.sent) ? 'disabled' : ''}>👨‍🍳 Kirim Dapur</button>
+        ${(tablesOn && c.type === 'dine_in') || c.id ? `<button class="btn" id="save-btn" ${!c.items.length ? 'disabled' : ''}>💾 Simpan Bill</button>
+        <button class="btn" id="send-btn" ${!c.items.some((i) => !i.sent) ? 'disabled' : ''}>👨‍🍳 Kirim Dapur</button>` : ''}
         <button class="btn btn-primary pay-btn" id="pay-btn" ${!c.items.length ? 'disabled' : ''}><span>Bayar <span class="kbd" style="color:#fff;border-color:rgba(255,255,255,.4)">F9</span></span><span class="tnum">${rp(t.total)}</span></button>
       </div>
     </div>`;
@@ -345,8 +346,8 @@ function renderCart() {
   }));
   $('#disc-btn', el).onclick = openDiscount;
   $('#note-btn', el).onclick = openNote;
-  $('#save-btn', el).onclick = doSave;
-  $('#send-btn', el).onclick = doSend;
+  $('#save-btn', el) && ($('#save-btn', el).onclick = doSave);
+  $('#send-btn', el) && ($('#send-btn', el).onclick = doSend);
   $('#pay-btn', el).onclick = doPay;
   $$('.line', el).forEach((ln) => {
     const item = c.items.find((i) => i.key === ln.dataset.key);
@@ -477,12 +478,13 @@ function pickCustomer() {
     foot: '<button class="btn" data-close>Batal</button><button class="btn btn-primary" id="cu-ok">Simpan</button>',
     onMount: (el, m) => {
       let t;
-      $('#cu-phone', el).oninput = (e) => {
+      const runLookup = (url, rawVal) => {
         clearTimeout(t);
         t = setTimeout(async () => {
-          const list = await api.get('/api/customers/lookup?phone=' + encodeURIComponent(e.target.value)).catch(() => []);
+          const list = await api.get(url).catch(() => []);
+          const phDigits = $('#cu-phone', el).value.replace(/\D/g, '');
           $('#cu-found', el).innerHTML = list.map((x, i) => { const [tl, tc] = tierOf(x, st.settings); return `<button class="meta-btn set" style="width:100%;margin-bottom:6px;height:auto;padding:8px 10px" data-i="${i}">⭐<div class="grow"><div class="v">${esc(x.name)} · ${esc(x.phone)} <span class="badge ${tc}">${tl}</span></div><div class="k">${x.visits}x kunjungan · <b>${fmtNum(x.points)} poin</b> (≈ ${rp(x.points * +(st.settings.points_value || 0))})${x.balance ? ` · 👛 saldo <b>${rp(x.balance)}</b>` : ''}</div></div></button>`; }).join('')
-            + (e.target.value.replace(/\D/g, '').length >= 8 ? '<div class="row wrap" style="gap:6px;margin-top:4px"><button class="btn btn-sm btn-soft" id="cu-topup">👛 Top-up saldo</button>' + (list.length ? '<button class="btn btn-sm btn-soft" id="cu-card">💳 Kirim kartu member</button>' : '') + '</div>' : '');
+            + (phDigits.length >= 8 ? '<div class="row wrap" style="gap:6px;margin-top:4px"><button class="btn btn-sm btn-soft" id="cu-topup">👛 Top-up saldo</button>' + (list.length ? '<button class="btn btn-sm btn-soft" id="cu-card">💳 Kirim kartu member</button>' : '') + '</div>' : '');
           if ($('#cu-card', el)) $('#cu-card', el).onclick = async () => {
             try {
               const cd = await api.get('/api/customers/' + encodeURIComponent($('#cu-phone', el).value) + '/card');
@@ -492,8 +494,10 @@ function pickCustomer() {
           };
           if ($('#cu-topup', el)) $('#cu-topup', el).onclick = () => openTopup($('#cu-phone', el).value, $('#cu-name', el).value);
           $$('#cu-found button[data-i]', el).forEach((b) => (b.onclick = () => { const x = list[+b.dataset.i]; $('#cu-name', el).value = x.name; $('#cu-phone', el).value = x.phone; c.customer = x; $('#cu-found', el).innerHTML = ''; }));
-        }, 300);
+        }, 250);
       };
+      $('#cu-name', el).oninput = (e) => runLookup('/api/customers/lookup?q=' + encodeURIComponent(e.target.value), e.target.value);
+      $('#cu-phone', el).oninput = (e) => runLookup('/api/customers/lookup?phone=' + encodeURIComponent(e.target.value), e.target.value);
       const ok = () => {
         c.customer_name = $('#cu-name', el).value.trim();
         const ph = $('#cu-phone', el).value.trim();
@@ -684,6 +688,7 @@ function openPayment(o, after) {
             : (amt < rem ? `<span>Sisa setelah ini</span><span class="tnum">${rp(rem - amt)}</span>` : `<span>Lunas</span><span>✓</span>`);
         }
         $('#p-go', el).disabled = !(ok && amt >= rem) && !(rem === 0);
+        $('#p-go', el).textContent = rem > 0 ? `Bayar ${rp(rem)}` : 'Selesaikan';
         $('#p-split', el).disabled = !(amt > 0 && amt < rem);
       };
       const draw = () => {
@@ -929,6 +934,10 @@ function openOrderDetail(o) {
 }
 
 async function loadOrderToCart(o) {
+  if (st.cart.items.length && !st.cart.id) {
+    const ok = await confirmDialog('Keranjang saat ini belum disimpan. Ganti dengan pesanan yang dipilih?', { title: 'Ganti keranjang?', ok: 'Ya, ganti', danger: true });
+    if (!ok) return;
+  }
   st.cart = {
     id: o.id, code: o.code, queue_label: o.queue_label, status: o.status, type: o.type, table_id: o.table_id,
     customer_name: o.customer_name, customer_phone: o.customer_phone, note: o.note,
@@ -1070,21 +1079,28 @@ function openUserMenu() {
   openModal({
     title: esc(st.staff.name),
     body: `<div class="muted" style="margin-top:-8px;margin-bottom:14px">${esc(st.staff.role_label || st.staff.role)}</div>
-      <div class="col">
-        ${isMgr() ? '<a class="btn btn-block" href="/admin/">📊 Back Office & Laporan</a>' : ''}
-        <a class="btn btn-block" href="/kitchen/" target="_blank">👨‍🍳 Layar Dapur (KDS)</a>
-        <a class="btn btn-block" href="/queue/" target="_blank">📺 Layar Antrian</a>
-        <a class="btn btn-block" href="/order/" target="_blank">📱 Menu Online (pelanggan)</a>
-        <a class="btn btn-block" href="/waiter/">🙋 Aplikasi Pelayan (HP)</a>
-        ${isMgr() ? '<a class="btn btn-block" href="/owner/">📈 Aplikasi Owner (HP)</a>' : ''}
-        <button class="btn btn-block" id="um-push">🔔 Notifikasi di perangkat ini</button>
-        ${canInstall() ? '<button class="btn btn-block" id="um-install">📲 Install aplikasi Kasir</button>' : ''}
+      <div class="col" style="gap:10px">
+        <div class="label">Operasional</div>
         <button class="btn btn-block" id="um-cash">💸 Kas masuk / keluar</button>
-        <a class="btn btn-block" href="/display/?t=${TERMINAL}" target="_blank">🖥 Layar Pelanggan (terminal ${esc(TERMINAL)})</a>
-        <button class="btn btn-block" id="um-acc">👤 Akun saya (PIN & perangkat)</button>
-        <button class="btn btn-block" id="um-theme">🌓 Tema: ${themeLabel()}</button>
-        <button class="btn btn-block" id="um-full">⛶ Layar penuh</button>
-        <button class="btn btn-block btn-bad" id="um-out">Keluar</button>
+        ${isMgr() ? '<a class="btn btn-block" href="/admin/">📊 Back Office &amp; Laporan</a>' : ''}
+        <div class="label" style="margin-top:4px">Layar &amp; Aplikasi Lain</div>
+        <div class="grid-2" style="gap:8px">
+          <a class="btn" href="/kitchen/" target="_blank">👨‍🍳 Dapur</a>
+          <a class="btn" href="/queue/" target="_blank">📺 Antrian</a>
+          <a class="btn" href="/order/" target="_blank">📱 Menu QR</a>
+          <a class="btn" href="/waiter/">🙋 Pelayan</a>
+          ${isMgr() ? '<a class="btn" href="/owner/">📈 Owner</a>' : ''}
+          <a class="btn" href="/display/?t=${TERMINAL}" target="_blank">🖥 Display</a>
+        </div>
+        <div class="label" style="margin-top:4px">Perangkat &amp; Akun</div>
+        <button class="btn btn-block" id="um-acc">👤 Akun saya (PIN &amp; perangkat)</button>
+        <div class="grid-2" style="gap:8px">
+          <button class="btn" id="um-theme">🌓 Tema: ${themeLabel()}</button>
+          <button class="btn" id="um-full">⛶ Layar penuh</button>
+        </div>
+        <button class="btn btn-block" id="um-push">🔔 Notifikasi perangkat ini</button>
+        ${canInstall() ? '<button class="btn btn-block" id="um-install">📲 Install aplikasi Kasir</button>' : ''}
+        <button class="btn btn-block btn-bad" id="um-out" style="margin-top:4px">Keluar</button>
       </div>`,
     onMount: (el) => {
       $('#um-push', el).onclick = () => staffPushFlow();
@@ -1170,6 +1186,7 @@ function openCashMove() {
 // ================================================================ WAITING LIST & RESERVASI
 st.waitlist = []; st.reservations = []; st.resDate = todayStr();
 async function loadWaitlist() {
+  if (st.settings.waitlist_enabled === '0' && st.settings.reservation_enabled === '0') return;
   try {
     [st.waitlist, st.reservations] = await Promise.all([api.get('/api/waitlist'), api.get('/api/reservations?date=' + st.resDate)]);
   } catch { return; }

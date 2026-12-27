@@ -7,10 +7,27 @@ const ROLES = { owner: 'Pemilik', admin: 'Manajer', cashier: 'Kasir', waiter: 'P
 const dateAdd = (d, n) => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
 const pct = (a, b) => (b ? Math.round(((a - b) / b) * 100) : a ? 100 : 0);
 
-const PAGES = [
-  ['dashboard', '📊', 'Dashboard'], ['sep', 'Katalog'], ['products', '🍔', 'Produk'], ['categories', '🗂️', 'Kategori'], ['vouchers', '🏷️', 'Voucher'], ['promos', '🎁', 'Promo Otomatis'], ['inventory', '📦', 'Bahan & Stok'], ['purchasing', '🧾', 'Supplier & PO'],
-  ['sep', 'Operasional'], ['tables', '🪑', 'Meja & QR Order'], ['staff', '👥', 'Staf & Akses'], ['customers', '⭐', 'Pelanggan'], ['attendance', '⏱', 'Absensi Staf'],
-  ['sep', 'Analitik'], ['reports', '📈', 'Laporan'], ['analytics', '🧠', 'Analitik'], ['reviews', '💬', 'Ulasan'], ['audit', '🛡️', 'Log Aktivitas'], ['sep', 'Sistem'], ['settings', '⚙️', 'Pengaturan'], ['backup', '💾', 'Backup & Data'], ['system', '🖥', 'Status Sistem'],
+const CORE_PAGES = [
+  ['dashboard', '📊', 'Dashboard'],
+  ['products', '🍔', 'Produk'],
+  ['categories', '🗂️', 'Kategori'],
+  ['tables', '🪑', 'Meja & QR Order'],
+  ['reports', '📈', 'Laporan'],
+  ['staff', '👥', 'Staf & Akses'],
+  ['settings', '⚙️', 'Pengaturan'],
+];
+const ADV_PAGES = [
+  ['promos', '🎁', 'Promo Otomatis'],
+  ['vouchers', '🏷️', 'Voucher'],
+  ['inventory', '📦', 'Bahan & Stok'],
+  ['purchasing', '🧾', 'Supplier & PO'],
+  ['customers', '⭐', 'Pelanggan'],
+  ['attendance', '⏱', 'Absensi Staf'],
+  ['analytics', '🧠', 'Analitik'],
+  ['reviews', '💬', 'Ulasan'],
+  ['audit', '🛡️', 'Log Aktivitas'],
+  ['backup', '💾', 'Backup & Data'],
+  ['system', '🖥', 'Status Sistem'],
 ];
 
 boot();
@@ -34,10 +51,15 @@ async function boot() {
 async function loadSettings() { A.settings = await api.get('/api/admin/settings'); applyTheme(A.settings.theme_color); }
 
 function shell() {
+  const navItem = ([p, ic, lbl]) => `<a class="nav" href="#/${p}" data-p="${p}"><span>${ic}</span>${lbl}</a>`;
   root.innerHTML = `<div class="layout">
     <aside class="side" id="side">
       <div class="brand"><div class="lg">${esc(A.settings.logo_emoji)}</div><div class="ellipsis">${esc(A.settings.store_name)}<div class="muted small" style="font-weight:600">Back Office</div></div></div>
-      ${PAGES.map((p) => (p[0] === 'sep' ? `<div class="sep">${p[1]}</div>` : `<a class="nav" href="#/${p[0]}" data-p="${p[0]}"><span>${p[1]}</span>${p[2]}</a>`)).join('')}
+      ${CORE_PAGES.map(navItem).join('')}
+      <details id="adv-nav" style="margin-top:8px">
+        <summary class="sep" style="cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center"><span>Fitur Lanjutan</span><span>▾</span></summary>
+        <div style="margin-top:2px">${ADV_PAGES.map(navItem).join('')}</div>
+      </details>
       <div class="grow"></div>
       <div class="sep">Aplikasi</div>
       <a class="nav" href="/pos/">🧾 Buka Kasir</a><a class="nav" href="/kitchen/" target="_blank">👨‍🍳 Layar Dapur</a><a class="nav" href="/queue/" target="_blank">📺 Layar Antrian</a>
@@ -56,6 +78,7 @@ function shell() {
 function route() {
   const page = (location.hash.match(/^#\/(\w+)/) || [])[1] || 'dashboard';
   $$('.side a.nav').forEach((a) => a.classList.toggle('active', a.dataset.p === page));
+  if (ADV_PAGES.some(([p]) => p === page)) { const d = $('#adv-nav'); if (d) d.open = true; }
   $('#side').classList.remove('open');
   const fn = { dashboard, products, categories, vouchers, tables, staff, customers, reports, settings, promos, inventory, audit, backup, attendance, reviews, analytics, system, purchasing }[page] || dashboard;
   $('#main').innerHTML = '<div class="empty"><div class="spinner" style="margin:auto"></div></div>';
@@ -84,7 +107,7 @@ async function dashboard(el) {
   const pending = open.filter((o) => o.status === 'pending').length;
   const unpaid = open.filter((o) => o.payment_status === 'unpaid');
   const hello = new Date().getHours() < 11 ? 'Selamat pagi' : new Date().getHours() < 15 ? 'Selamat siang' : new Date().getHours() < 19 ? 'Selamat sore' : 'Selamat malam';
-  el.innerHTML = head(`${hello}, ${esc(A.staff.name.split(' ')[0])} 👋`, `<a class="btn btn-primary" href="/pos/">🧾 Buka Kasir</a>`) + `
+  el.innerHTML = head(`${hello}, ${esc(A.staff.name.split(' ')[0])} 👋`, `<a class="btn" href="#/products">🍔 Produk</a><a class="btn" href="#/tables">🪑 QR Meja</a><a class="btn btn-primary" href="/pos/">🧾 Buka Kasir</a>`) + `
     <div class="kpis">
       ${kpi('Penjualan hari ini', rp(s.net), pct(s.net, ys.net))}
       ${kpi('Transaksi', fmtNum(s.transactions), pct(s.transactions, ys.transactions))}

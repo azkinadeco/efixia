@@ -160,20 +160,25 @@ function pinLogin(root, { title = 'Masuk', subtitle = 'Masukkan PIN staf Anda', 
       <div class="muted">${esc(subtitle)}</div>
       <div class="pin-dots">${'<i></i>'.repeat(6)}</div>
       <div class="pin-err"></div>
-      <div class="pin-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '⌫'].map((k) => `<button class="pin-key" data-k="${k}">${k}</button>`).join('')}</div>
-      <button class="btn btn-primary btn-lg btn-block" id="pin-go" style="margin-top:14px">Masuk</button>
-      <button class="btn btn-ghost btn-block" id="pin-att" style="margin-top:6px">⏱ Absen masuk / pulang</button>
+      <div class="pin-pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9, 'C', 0, '⌫'].map((k) => `<button type="button" class="pin-key" data-k="${k}" ${k === 'C' ? 'aria-label="Hapus semua"' : k === '⌫' ? 'aria-label="Hapus satu digit"' : ''}>${k}</button>`).join('')}</div>
+      <button type="button" class="btn btn-primary btn-lg btn-block" id="pin-go" style="margin-top:14px">Masuk</button>
+      <button type="button" class="btn btn-ghost btn-block" id="pin-att" style="margin-top:6px">⏱ Absen masuk / pulang</button>
       <div class="muted small" style="margin-top:14px"><a href="/">← Kembali ke beranda</a></div>
     </div></div>`;
   const dots = $$('.pin-dots i', root); const errEl = $('.pin-err', root);
+  const goBtn = $('#pin-go', root);
   const draw = () => dots.forEach((d, i) => d.classList.toggle('on', i < pin.length));
+  let loggingIn = false;
   const submit = async () => {
+    if (loggingIn) return;
     if (pin.length < 4) { errEl.textContent = 'PIN minimal 4 digit'; return; }
+    loggingIn = true; goBtn.disabled = true; goBtn.textContent = 'Memeriksa…';
     try {
       const r = await api.post('/api/auth/login', { pin });
       Auth.token = r.token; Auth.staff = r.staff;
       onSuccess(r.staff);
     } catch (e) {
+      loggingIn = false; goBtn.disabled = false; goBtn.textContent = 'Masuk';
       errEl.textContent = e.message; pin = ''; draw();
       $('.pin-card', root).animate([{ transform: 'translateX(-8px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], { duration: 250 });
     }
